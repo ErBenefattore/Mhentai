@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -355,26 +357,30 @@ fun TagAutocompleteTray(
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
 
-      Column(
+      LazyColumn(
         modifier = Modifier
           .fillMaxWidth()
-          .heightIn(max = 352.dp)
-          .verticalScroll(rememberScrollState()),
+          .heightIn(max = 352.dp),
       ) {
         if (suggestions.isEmpty() && cleanHighlightQuery.isBlank()) {
-          val emptyHint = when (activeSource) {
-            GallerySource.NHENTAI -> "Browse galleries or type a nhentai tag, artist:, parody:, or -exclude…"
-            GallerySource.EHENTAI, GallerySource.EXHENTAI -> "Type E-Hentai/ExHentai tags like female:, male:, mixed:, other:, cosplayer:…"
-            GallerySource.HITOMI -> "Type Hitomi.la tags like female:, male:, tag:, series:, or type:…"
+          item(key = "empty_hint") {
+            val emptyHint = when (activeSource) {
+              GallerySource.NHENTAI -> "Browse galleries or type a nhentai tag, artist:, parody:, or -exclude…"
+              GallerySource.EHENTAI, GallerySource.EXHENTAI -> "Type E-Hentai/ExHentai tags like female:, male:, mixed:, other:, cosplayer:…"
+              GallerySource.HITOMI -> "Type Hitomi.la tags like female:, male:, tag:, series:, or type:…"
+            }
+            Text(
+              text = emptyHint,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+            )
           }
-          Text(
-            text = emptyHint,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
-          )
         } else {
-          suggestions.forEachIndexed { idx, suggestion ->
+          itemsIndexed(
+            items = suggestions,
+            key = { idx, s -> "${s.isOperator}:${s.namespaceKey}:${s.name}:$idx" },
+          ) { idx, suggestion ->
             TagSuggestionRow(
               suggestion = suggestion,
               highlightQuery = cleanHighlightQuery,
@@ -399,45 +405,47 @@ fun TagAutocompleteTray(
 
           // Instant custom site-native token creation for niche artists/characters not yet indexed
           if (cleanHighlightQuery.length >= 2 && !hasExactMatch && !selectedTab.operatorsOnly) {
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onAddCustomToken(customType, customStoredName, isNegatedInput) }
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              NamespaceBadge(namespaceKey = customNs)
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = "Add \"$customNs:$cleanHighlightQuery\"",
-                  style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                  color = MaterialTheme.colorScheme.onSurface,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
+            item(key = "custom_token") {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clickable { onAddCustomToken(customType, customStoredName, isNegatedInput) }
+                  .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                NamespaceBadge(namespaceKey = customNs)
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "Add \"$customNs:$cleanHighlightQuery\"",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = "Custom ${activeSource.displayName} filter token",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                CompactActionPill(
+                  icon = Icons.Filled.Add,
+                  contentDescription = "Include custom tag",
+                  containerColor = MaterialTheme.colorScheme.primaryContainer,
+                  contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                  onClick = { onAddCustomToken(customType, customStoredName, false) },
                 )
-                Text(
-                  text = "Custom ${activeSource.displayName} filter token",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
+                CompactActionPill(
+                  icon = Icons.Filled.Remove,
+                  contentDescription = "Exclude custom tag",
+                  containerColor = MaterialTheme.colorScheme.errorContainer,
+                  contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                  onClick = { onAddCustomToken(customType, customStoredName, true) },
                 )
               }
-              CompactActionPill(
-                icon = Icons.Filled.Add,
-                contentDescription = "Include custom tag",
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                onClick = { onAddCustomToken(customType, customStoredName, false) },
-              )
-              CompactActionPill(
-                icon = Icons.Filled.Remove,
-                contentDescription = "Exclude custom tag",
-                containerColor = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                onClick = { onAddCustomToken(customType, customStoredName, true) },
-              )
             }
           }
         }

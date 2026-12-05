@@ -2,6 +2,7 @@ package com.example.ui.navigation
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -376,6 +377,10 @@ private fun KomaNavHost(
   NavHost(
     navController = navController,
     startDestination = KomaRoutes.EXPLORE,
+    enterTransition = { fadeIn(animationSpec = tween(140)) },
+    exitTransition = { fadeOut(animationSpec = tween(110)) },
+    popEnterTransition = { fadeIn(animationSpec = tween(140)) },
+    popExitTransition = { fadeOut(animationSpec = tween(110)) },
     modifier = Modifier.fillMaxSize(),
   ) {
     composable(KomaRoutes.EXPLORE) {

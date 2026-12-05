@@ -35,8 +35,28 @@ data class TagSuggestion(
  */
 object TagDictionary {
 
+  @Volatile
+  private var bundledDescriptions: Map<String, String> = emptyMap()
+
+  fun installDescriptions(descriptions: Map<String, String>) {
+    if (descriptions.isNotEmpty()) {
+      bundledDescriptions = descriptions
+    }
+  }
+
   fun lookupDefinition(source: GallerySource, type: TagType, name: String): String {
     val ns = resolveEffectiveNamespace(type, name, source)
+    val bare = stripExplicitNamespacePrefix(name.trim().lowercase()).replace('_', ' ')
+    val descs = bundledDescriptions
+    if (descs.isNotEmpty()) {
+      descs["$ns:$bare"]?.let { return it }
+      descs[bare]?.let { return it }
+      if (bare.contains('-')) {
+        val spaced = bare.replace('-', ' ')
+        descs["$ns:$spaced"]?.let { return it }
+        descs[spaced]?.let { return it }
+      }
+    }
     val siteLabel = source.displayName
     return when (ns) {
       "female" -> "Female tag on $siteLabel."
@@ -162,7 +182,7 @@ object TagDictionary {
             defaultExclude = isNegated,
           )
         )
-        if (results.size >= limit * 4 && tag.count == 0) break
+        if (results.size >= limit * 4 && tag.count == 0 && idx > 500) break
       }
       return results
         .sortedWith(
@@ -181,7 +201,7 @@ object TagDictionary {
     for ((alias, targets) in aliasesMap) {
       if (alias.equals(queryTerm, ignoreCase = true)) {
         for (t in targets) exactAliasTargets.add(t.lowercase())
-      } else if (alias.startsWith(queryTerm, ignoreCase = true)) {
+      } else if (queryTerm.length >= 2 && alias.startsWith(queryTerm, ignoreCase = true)) {
         for (t in targets) prefixAliasTargets.add(t.lowercase())
       }
     }
@@ -230,10 +250,9 @@ object TagDictionary {
       var matchScore = 0
 
       if (hasAliasTargets) {
-        val bareLower = stripExplicitNamespacePrefix(cleanName.lowercase()).replace('_', ' ')
-        if (bareLower in exactAliasTargets) {
+        if (exactAliasTargets.any { matchesBareAliasTarget(cleanName, it) }) {
           matchScore = 960 + basePop
-        } else if (bareLower in prefixAliasTargets) {
+        } else if (prefixAliasTargets.any { matchesBareAliasTarget(cleanName, it) }) {
           matchScore = 800 + basePop
         }
       }
@@ -284,8 +303,9 @@ object TagDictionary {
 
     return deduped.values
       .sortedWith(
-        compareByDescending<ScoredCandidate> { it.score }
+        compareBy<ScoredCandidate> { if (it.suggestion.isOperator) 1 else 0 }
           .thenByDescending { it.suggestion.count }
+          .thenByDescending { it.score }
           .thenBy { it.catalogIdx }
           .thenBy { it.suggestion.displayLabel }
       )
@@ -412,6 +432,28 @@ object TagDictionary {
     val prefix = stripActiveToken(rawInput)
     return if (prefix.isEmpty()) template else "$prefix $template"
   }
+
+  private fun matchesBareAliasTarget(cleanName: String, targetLower: String): Boolean {
+    val colonIdx = cleanName.indexOf(':')
+    val startIdx = if (colonIdx > 0) {
+      val prefix = cleanName.substring(0, colonIdx).lowercase()
+      if (prefix in explicitStoredPrefixes) colonIdx + 1 else 0
+    } else {
+      0
+    }
+    val len = cleanName.length - startIdx
+    if (len != targetLower.length) return false
+    for (i in 0 until len) {
+      val c = cleanName[startIdx + i]
+      val norm = if (c == '_') ' ' else c.lowercaseChar()
+      if (norm != targetLower[i]) return false
+    }
+    return true
+  }
+
+  private val explicitStoredPrefixes = setOf(
+    "female", "male", "mixed", "other", "location", "cosplayer", "reclass", "temp",
+  )
 
   private fun matchesAllWordsFast(candidate: String, queryWords: List<String>): Boolean {
     val norm = if (candidate.indexOf('-') >= 0 || candidate.indexOf('_') >= 0) {

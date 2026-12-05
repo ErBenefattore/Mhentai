@@ -33,7 +33,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -107,11 +109,14 @@ class NestedSearchViewModel(
   private val _needsWebViewAuth = MutableStateFlow<GallerySource?>(null)
   val needsWebViewAuth: StateFlow<GallerySource?> = _needsWebViewAuth.asStateFlow()
 
+  @OptIn(ExperimentalCoroutinesApi::class)
   val liveTagSuggestions: StateFlow<List<TagSuggestion>> = combine(
     _searchState.map { it.textQuery }.distinctUntilChanged(),
     observedTags,
     _selectedNamespace,
   ) { query, indexedTags, selectedTab ->
+    Triple(query, indexedTags, selectedTab)
+  }.mapLatest { (query, indexedTags, selectedTab) ->
     val availableTabs = SearchNamespaceTab.forSource(source)
     val effectiveTab = if (selectedTab in availableTabs) selectedTab else SearchNamespaceTab.ALL
     TagDictionary.suggest(

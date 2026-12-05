@@ -11,6 +11,8 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -121,14 +123,21 @@ class NetworkClientFactory(context: Context) {
     chain.proceed(builder.build())
   }
 
+  private val nwCookieRegex = Regex("""\bnw=[^;]*""")
+
   private fun buildEHentaiCookieHeader(raw: String): String {
     val trimmed = raw.trim()
     if (trimmed.isBlank()) return "nw=1"
-    val normalized = trimmed.replace(Regex("""\bnw=[^;]*"""), "nw=1")
+    val normalized = trimmed.replace(nwCookieRegex, "nw=1")
     return if (normalized.contains("nw=1")) normalized else "$normalized; nw=1"
   }
 
   val okHttpClient: OkHttpClient = OkHttpClient.Builder()
+    .dispatcher(Dispatcher().apply {
+      maxRequests = 64
+      maxRequestsPerHost = 12
+    })
+    .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
     .addInterceptor(dynamicHeadersAndHostInterceptor)
     .connectTimeout(20, TimeUnit.SECONDS)
     .readTimeout(25, TimeUnit.SECONDS)
@@ -149,7 +158,7 @@ class NetworkClientFactory(context: Context) {
     .okHttpClient(okHttpClient)
     .memoryCache {
       MemoryCache.Builder(context.applicationContext)
-        .maxSizePercent(0.25)
+        .maxSizePercent(0.30)
         .build()
     }
     .diskCache {
@@ -158,7 +167,7 @@ class NetworkClientFactory(context: Context) {
         .maxSizeBytes(300L * 1024L * 1024L)
         .build()
     }
-    .crossfade(true)
+    .crossfade(120)
     .respectCacheHeaders(false)
     .build()
 }

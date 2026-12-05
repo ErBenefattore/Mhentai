@@ -527,7 +527,7 @@ fun LibraryScreen(
               isSelected = isCardSelected,
               onDoubleClick = if (cardSelectionMode) null else {
                 {
-                  haptics.confirm()
+                  haptics.click()
                   onOpenReader(gallery.storageKey, (gallery.lastReadPage - 1).coerceAtLeast(0))
                 }
               },

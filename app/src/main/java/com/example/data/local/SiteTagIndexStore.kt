@@ -48,6 +48,34 @@ class SiteTagIndexStore(context: Context) {
     }
   }
 
+  suspend fun loadBundledDescriptions(): Map<String, String> = withContext(Dispatchers.IO) {
+    runCatching {
+      appContext.assets.open("tag_catalogs/tag_descriptions.tsv.gz").use { raw ->
+        GZIPInputStream(raw, 32 * 1024).use { gz ->
+          parseDescriptionsTsv(gz)
+        }
+      }
+    }.getOrDefault(emptyMap())
+  }
+
+  internal fun parseDescriptionsTsv(inputStream: InputStream): Map<String, String> {
+    val map = HashMap<String, String>(16384)
+    BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8), 32 * 1024).use { reader ->
+      while (true) {
+        val line = reader.readLine() ?: break
+        if (line.isEmpty()) continue
+        val tab = line.indexOf('\t')
+        if (tab <= 0 || tab >= line.length - 1) continue
+        val key = line.substring(0, tab).trim()
+        val desc = line.substring(tab + 1).trim()
+        if (key.isNotEmpty() && desc.isNotEmpty()) {
+          map[key] = desc
+        }
+      }
+    }
+    return map
+  }
+
   suspend fun loadBundledAsset(bucket: TagTaxonomyBucket): PersistedSiteTagCache? = withContext(Dispatchers.IO) {
     runCatching {
       appContext.assets.open("tag_catalogs/${bucket.key}_tags.tsv.gz").use { raw ->

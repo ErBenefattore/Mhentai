@@ -6,6 +6,7 @@ import com.example.data.local.GalleryEntityMapper
 import com.example.data.local.SearchHistoryDao
 import com.example.data.local.SearchHistoryEntity
 import com.example.data.local.SiteTagIndexStore
+import com.example.data.local.TagDictionary
 import com.example.data.remote.source.SourceProvider
 import com.example.model.CategoryFilter
 import com.example.model.DownloadProgress
@@ -23,12 +24,19 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -74,6 +82,31 @@ class GalleryRepository(
   )
   private val pendingPersistCounters: Map<TagTaxonomyBucket, AtomicInteger> =
     TagTaxonomyBucket.entries.associateWith { AtomicInteger(0) }
+  private val pendingPublishBuckets = ConcurrentHashMap.newKeySet<TagTaxonomyBucket>()
+  private val publishTrigger = MutableSharedFlow<Unit>(
+    extraBufferCapacity = 1,
+    onBufferOverflow = BufferOverflow.DROP_OLDEST,
+  )
+
+  init {
+    @OptIn(FlowPreview::class)
+    countResolverScope.launch {
+      publishTrigger
+        .debounce(200L)
+        .collect {
+          val dirty = pendingPublishBuckets.toSet()
+          if (dirty.isNotEmpty()) {
+            pendingPublishBuckets.removeAll(dirty)
+            publishBuckets(dirty)
+          }
+        }
+    }
+  }
+
+  private fun schedulePublish(bucket: TagTaxonomyBucket) {
+    pendingPublishBuckets.add(bucket)
+    publishTrigger.tryEmit(Unit)
+  }
 
   private val _observedTagsByBucket = MutableStateFlow<Map<TagTaxonomyBucket, List<GalleryTag>>>(emptyMap())
   val observedTagsByBucket: StateFlow<Map<TagTaxonomyBucket, List<GalleryTag>>> = _observedTagsByBucket.asStateFlow()
@@ -117,13 +150,28 @@ class GalleryRepository(
   suspend fun hydrateTagIndexFromLocalDb() = withContext(Dispatchers.IO) {
     tagIndexStore.purgeLegacyCaches()
 
-    // 1. Load 100% authentic bundled per-site tag catalogs first, then overlay persisted v3 live counts
+    // 1. Decompress bundled descriptions + all 3 per-site catalogs + persisted v3 caches in parallel
+    val (descriptions, perBucketData) = coroutineScope {
+      val descDeferred = async { tagIndexStore.loadBundledDescriptions() }
+      val bucketDeferreds = TagTaxonomyBucket.entries.map { bucket ->
+        async {
+          val bundled = tagIndexStore.loadBundledAsset(bucket)
+          val cached = tagIndexStore.load(bucket)
+          Triple(bucket, bundled, cached)
+        }
+      }
+      descDeferred.await() to bucketDeferreds.awaitAll()
+    }
+
+    if (descriptions.isNotEmpty()) {
+      TagDictionary.installDescriptions(descriptions)
+    }
+
     val dirtyBuckets = mutableSetOf<TagTaxonomyBucket>()
-    for (bucket in TagTaxonomyBucket.entries) {
+    for ((bucket, bundled, cached) in perBucketData) {
       val map = tagFrequencyByBucket[bucket] ?: continue
       val orderMap = catalogOrderByBucket[bucket]
 
-      val bundled = tagIndexStore.loadBundledAsset(bucket)
       if (bundled != null) {
         if (orderMap != null) {
           bundled.tags.forEachIndexed { idx, tag ->
@@ -139,7 +187,6 @@ class GalleryRepository(
         }
       }
 
-      val cached = tagIndexStore.load(bucket)
       if (cached != null) {
         if (mergeTagsIntoMap(map, cached.tags, allowCountOverwrite = true)) {
           dirtyBuckets.add(bucket)
@@ -193,7 +240,7 @@ class GalleryRepository(
         if (batch.tags.isNotEmpty()) receivedAny = true
         batchCounter++
         if (changed || batch.estimatedSiteTotalTags > 0) {
-          publishBuckets(setOf(bucket))
+          schedulePublish(bucket)
         }
         if (batchCounter % 3 == 0) {
           persistBucket(bucket)
@@ -306,7 +353,7 @@ class GalleryRepository(
               val prev = map[key]
               val nextCount = if (forceRefresh) liveCount else maxOf(prev?.count ?: 0, liveCount)
               map[key] = (prev ?: tag).copy(name = cleanName, count = nextCount)
-              publishBuckets(setOf(bucket))
+              schedulePublish(bucket)
               val updates = persistCounter?.incrementAndGet() ?: 1
               if (updates % 4 == 0 || inFlightCountKeys.size <= 1) {
                 persistBucket(bucket)

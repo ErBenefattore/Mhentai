@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -50,14 +50,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.model.DownloadProgress
 import com.example.model.DownloadStatus
 import com.example.model.Gallery
 import com.example.ui.theme.AccentCrimson
 import com.example.ui.theme.AccentMint
 import com.example.ui.theme.MonoFontFamily
+
+private val GalleryCardShape = RoundedCornerShape(18.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -75,24 +78,43 @@ fun GalleryGridCard(
   selectionMode: Boolean = false,
   isSelected: Boolean = false,
 ) {
-  val cardShape = RoundedCornerShape(18.dp)
   val context = LocalContext.current
-  val cardScale by animateFloatAsState(
-    targetValue = if (isSelected) 0.94f else 1f,
-    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-    label = "gallery_select_scale",
-  )
-  val selectionOverlayAlpha by animateFloatAsState(
-    targetValue = if (isSelected) 0.28f else 0f,
-    label = "gallery_select_overlay",
-  )
-  val selectionBorderColor by animateColorAsState(
-    targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-    label = "gallery_select_border",
-  )
+  val cardScale = if (selectionMode) {
+    animateFloatAsState(
+      targetValue = if (isSelected) 0.94f else 1f,
+      animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+      label = "gallery_select_scale",
+    ).value
+  } else {
+    1f
+  }
+  val selectionOverlayAlpha = if (selectionMode) {
+    animateFloatAsState(
+      targetValue = if (isSelected) 0.28f else 0f,
+      label = "gallery_select_overlay",
+    ).value
+  } else {
+    0f
+  }
+  val selectionBorderColor = if (selectionMode) {
+    animateColorAsState(
+      targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+      label = "gallery_select_border",
+    ).value
+  } else {
+    Color.Transparent
+  }
+  val imageRequest = remember(coverModel) {
+    ImageRequest.Builder(context)
+      .data(coverModel)
+      .size(450, 640)
+      .precision(Precision.INEXACT)
+      .crossfade(120)
+      .build()
+  }
 
   Surface(
-    shape = cardShape,
+    shape = GalleryCardShape,
     color = MaterialTheme.colorScheme.surfaceContainer,
     tonalElevation = if (isSelected) 6.dp else 2.dp,
     border = if (isSelected) BorderStroke(3.dp, selectionBorderColor) else null,
@@ -102,7 +124,7 @@ fun GalleryGridCard(
         scaleX = cardScale
         scaleY = cardScale
       }
-      .clip(cardShape)
+      .clip(GalleryCardShape)
       .combinedClickable(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -115,38 +137,14 @@ fun GalleryGridCard(
         .fillMaxWidth()
         .aspectRatio(0.71f),
     ) {
-      SubcomposeAsyncImage(
-        model = ImageRequest.Builder(context)
-          .data(coverModel)
-          .crossfade(220)
-          .build(),
+      AsyncImage(
+        model = imageRequest,
         contentDescription = gallery.displayTitle,
         contentScale = ContentScale.Crop,
         modifier = Modifier
           .fillMaxSize()
+          .background(MaterialTheme.colorScheme.surfaceContainerHigh)
           .then(if (privacyBlur) Modifier.blur(18.dp) else Modifier),
-        loading = {
-          Box(
-            modifier = Modifier
-              .fillMaxSize()
-              .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-          )
-        },
-        error = {
-          Box(
-            modifier = Modifier
-              .fillMaxSize()
-              .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.BrokenImage,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-              modifier = Modifier.size(30.dp),
-            )
-          }
-        },
       )
 
       if (selectionOverlayAlpha > 0.005f) {

@@ -197,4 +197,49 @@ class TagAutocompleteTest {
     assertTrue(hitomi.tags.any { it.name == "doujinshi" && it.type == TagType.CATEGORY && it.count > 0 })
     assertTrue(hitomi.tags.any { it.name == "english" && it.type == TagType.LANGUAGE && it.count > 0 })
   }
+
+  @Test
+  fun `non-empty query orders matching tags strictly from largest post pool to smallest`() {
+    val tags = listOf(
+      GalleryTag(id = 1, type = TagType.TAG, name = "female:breast feeding", count = 30_000),
+      GalleryTag(id = 2, type = TagType.TAG, name = "female:big breasts", count = 479_403),
+      GalleryTag(id = 3, type = TagType.TAG, name = "female:small breasts", count = 143_000),
+      GalleryTag(id = 4, type = TagType.TAG, name = "female:breastless", count = 5),
+    )
+    val results = TagDictionary.suggest("breast", GallerySource.HITOMI, tags)
+      .filterNot { it.isOperator }
+    assertEquals(4, results.size)
+    assertEquals("female:big breasts", results[0].name)
+    assertEquals("female:small breasts", results[1].name)
+    assertEquals("female:breast feeding", results[2].name)
+    assertEquals("female:breastless", results[3].name)
+  }
+
+  @Test
+  fun `bundled tag descriptions load and provide real definitions`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val store = SiteTagIndexStore(context)
+    val loaded = store.loadBundledDescriptions().ifEmpty {
+      val file = listOf(
+        File("src/main/assets/tag_catalogs/tag_descriptions.tsv.gz"),
+        File("app/src/main/assets/tag_catalogs/tag_descriptions.tsv.gz"),
+      ).first { it.exists() }
+      GZIPInputStream(FileInputStream(file)).use { gz ->
+        store.parseDescriptionsTsv(gz)
+      }
+    }
+    assertTrue("Expected >8000 descriptions, got ${loaded.size}", loaded.size > 8_000)
+    TagDictionary.installDescriptions(loaded)
+
+    assertFalse(TagDictionary.lookupDefinition(GallerySource.HITOMI, TagType.TAG, "female:big breasts").startsWith("Female tag on"))
+    assertFalse(TagDictionary.lookupDefinition(GallerySource.NHENTAI, TagType.TAG, "lolicon").startsWith("Tag on"))
+    assertFalse(TagDictionary.lookupDefinition(GallerySource.HITOMI, TagType.TAG, "female:loli").startsWith("Female tag on"))
+    assertFalse(TagDictionary.lookupDefinition(GallerySource.EHENTAI, TagType.TAG, "female:nakadashi").startsWith("Female tag on"))
+    assertFalse(TagDictionary.lookupDefinition(GallerySource.EHENTAI, TagType.TAG, "location:onsen").startsWith("Location tag on"))
+    assertFalse(TagDictionary.lookupDefinition(GallerySource.EHENTAI, TagType.TAG, "other:full color").startsWith("Format/metadata tag on"))
+    assertFalse(TagDictionary.lookupDefinition(GallerySource.NHENTAI, TagType.CATEGORY, "doujinshi").startsWith("Gallery category on"))
+    assertFalse(TagDictionary.lookupDefinition(GallerySource.HITOMI, TagType.LANGUAGE, "english").startsWith("Language filter on"))
+    assertFalse(TagDictionary.lookupDefinition(GallerySource.NHENTAI, TagType.PARODY, "touhou project").startsWith("Parody"))
+    assertFalse(TagDictionary.lookupDefinition(GallerySource.NHENTAI, TagType.CHARACTER, "reimu hakurei").startsWith("Character on"))
+  }
 }

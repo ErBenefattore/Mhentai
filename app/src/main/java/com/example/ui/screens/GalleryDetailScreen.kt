@@ -829,7 +829,7 @@ fun GalleryDetailScreen(
                       onRelatedGalleryClick(related.storageKey)
                     },
                     onDoubleClick = {
-                      haptics.confirm()
+                      haptics.click()
                       onOpenReader(related.storageKey, (related.lastReadPage - 1).coerceAtLeast(0))
                     },
                     modifier = Modifier.width(148.dp),

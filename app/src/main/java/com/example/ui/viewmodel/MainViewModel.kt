@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -219,12 +220,17 @@ class MainViewModel(
   private val _selectedSearchNamespace = MutableStateFlow(SearchNamespaceTab.ALL)
   val selectedSearchNamespace: StateFlow<SearchNamespaceTab> = _selectedSearchNamespace.asStateFlow()
 
+  @OptIn(ExperimentalCoroutinesApi::class)
   val liveTagSuggestions: StateFlow<List<TagSuggestion>> = combine(
     _searchState.map { it.textQuery }.distinctUntilChanged(),
     preferences.map { it.activeSource }.distinctUntilChanged(),
     observedTags,
     _selectedSearchNamespace,
   ) { query, activeSource, indexedTags, selectedTab ->
+    (query to activeSource) to (indexedTags to selectedTab)
+  }.mapLatest { (qSrc, tagsTab) ->
+    val (query, activeSource) = qSrc
+    val (indexedTags, selectedTab) = tagsTab
     val availableTabs = SearchNamespaceTab.forSource(activeSource)
     val effectiveTab = if (selectedTab in availableTabs) selectedTab else SearchNamespaceTab.ALL
     TagDictionary.suggest(

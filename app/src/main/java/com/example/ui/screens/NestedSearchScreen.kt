@@ -503,7 +503,7 @@ fun NestedSearchScreen(
                 viewModel.toggleFavorite(gallery)
               },
               onDoubleClick = {
-                haptics.confirm()
+                haptics.click()
                 onOpenReader(gallery.storageKey, (gallery.lastReadPage - 1).coerceAtLeast(0))
               },
             )

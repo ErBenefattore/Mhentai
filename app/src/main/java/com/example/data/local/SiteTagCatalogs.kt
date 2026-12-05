@@ -103,11 +103,11 @@ internal object SiteTagCatalogs {
     "yaoi" to listOf("yaoi", "males only"),
   )
 
-  private val nhentaiQueryAliases: Map<String, List<String>> = sharedQueryAliases + mapOf(
+  private val nhentaiAndEhentaiQueryAliases: Map<String, List<String>> = sharedQueryAliases + mapOf(
     "loli" to listOf("lolicon"),
   )
 
-  private val ehentaiHitomiQueryAliases: Map<String, List<String>> = sharedQueryAliases + mapOf(
+  private val hitomiQueryAliases: Map<String, List<String>> = sharedQueryAliases + mapOf(
     "lolicon" to listOf("loli"),
   )
 
@@ -118,7 +118,7 @@ internal object SiteTagCatalogs {
   }
 
   fun queryAliasesFor(bucket: TagTaxonomyBucket): Map<String, List<String>> = when (bucket) {
-    TagTaxonomyBucket.NHENTAI -> nhentaiQueryAliases
-    TagTaxonomyBucket.EHENTAI, TagTaxonomyBucket.HITOMI -> ehentaiHitomiQueryAliases
+    TagTaxonomyBucket.NHENTAI, TagTaxonomyBucket.EHENTAI -> nhentaiAndEhentaiQueryAliases
+    TagTaxonomyBucket.HITOMI -> hitomiQueryAliases
   }
 }
