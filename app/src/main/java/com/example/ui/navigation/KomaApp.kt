@@ -403,6 +403,10 @@ private fun KomaNavHost(
         onGalleryClick = { key, query ->
           navController.navigate(KomaRoutes.detail(key, query))
         },
+        onOpenReader = { key, page ->
+          mainViewModel.resetMiniBarDismissal()
+          navController.navigate(KomaRoutes.reader(key, page))
+        },
         onOpenOfflineLibrary = { navController.navigate(KomaRoutes.library(1)) },
         onOpenNetworkSettings = { navController.navigate(KomaRoutes.settings(openNetwork = true)) },
         modifier = if (applyStatusBarPaddingOnTopLevel) {
@@ -543,6 +547,10 @@ private fun KomaNavHost(
         onNavigateBack = { navController.popBackStack() },
         onGalleryClick = { key, currentQuery ->
           navController.navigate(KomaRoutes.detail(key, currentQuery))
+        },
+        onOpenReader = { key, page ->
+          mainViewModel.resetMiniBarDismissal()
+          navController.navigate(KomaRoutes.reader(key, page))
         },
         onOpenOfflineLibrary = { navController.navigate(KomaRoutes.library(1)) },
         onOpenNetworkSettings = { navController.navigate(KomaRoutes.settings(openNetwork = true)) },

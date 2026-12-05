@@ -22,28 +22,21 @@ fun configureAppCheck(context: Context, intent: Intent?) {
       FirebaseApp.initializeApp(context)
     }
 
-    if (BuildConfig.DEBUG) {
-      val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
-
-      if (!debugToken.isNullOrEmpty()) {
-        val persistenceKey = FirebaseApp.getInstance().persistenceKey
-        val prefs = context.getSharedPreferences(
-          "$DEBUG_STORE_PREFIX$persistenceKey",
-          Context.MODE_PRIVATE,
-        )
-        // Synchronous commit() is required before DebugAppCheckProviderFactory reads the secret.
-        prefs.edit()
-          .putString(DEBUG_SECRET_KEY, debugToken)
-          .commit()
-        Log.d(TAG, "App Check debug secret configured successfully.")
-      } else {
-        Log.w(TAG, "No debug token found in Intent extra.")
-      }
-
+    val debugToken = if (BuildConfig.DEBUG) intent?.getStringExtra(DEBUG_TOKEN_EXTRA) else null
+    if (!debugToken.isNullOrEmpty()) {
+      val persistenceKey = FirebaseApp.getInstance().persistenceKey
+      val prefs = context.getSharedPreferences(
+        "$DEBUG_STORE_PREFIX$persistenceKey",
+        Context.MODE_PRIVATE,
+      )
+      // Synchronous commit() is required before DebugAppCheckProviderFactory reads the secret.
+      prefs.edit()
+        .putString(DEBUG_SECRET_KEY, debugToken)
+        .commit()
       FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
         DebugAppCheckProviderFactory.getInstance()
       )
-      Log.d(TAG, "DebugAppCheckProviderFactory installed.")
+      Log.d(TAG, "DebugAppCheckProviderFactory installed with injected token.")
     } else {
       val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
       if (resId != 0) {

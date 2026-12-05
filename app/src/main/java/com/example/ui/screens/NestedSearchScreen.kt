@@ -83,6 +83,7 @@ fun NestedSearchScreen(
   viewModel: NestedSearchViewModel,
   onNavigateBack: () -> Unit,
   onGalleryClick: (String, String) -> Unit,
+  onOpenReader: (String, Int) -> Unit,
   onOpenOfflineLibrary: () -> Unit,
   onOpenNetworkSettings: () -> Unit,
   onOpenWebViewSolver: (GallerySource, () -> Unit) -> Unit,
@@ -500,6 +501,10 @@ fun NestedSearchScreen(
               onLongClick = {
                 haptics.heavy()
                 viewModel.toggleFavorite(gallery)
+              },
+              onDoubleClick = {
+                haptics.confirm()
+                onOpenReader(gallery.storageKey, (gallery.lastReadPage - 1).coerceAtLeast(0))
               },
             )
           }

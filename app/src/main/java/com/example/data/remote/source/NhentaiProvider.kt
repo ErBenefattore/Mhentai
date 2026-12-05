@@ -329,11 +329,11 @@ class NhentaiProvider(
     val sections = listOf(
       Triple("languages", "$base/languages/popular", 1),
       Triple("categories", "$base/categories/", 1),
-      Triple("tags", "$base/tags/popular", 160),
-      Triple("parodies", "$base/parodies/popular", 25),
-      Triple("artists", "$base/artists/popular", 30),
-      Triple("characters", "$base/characters/popular", 25),
-      Triple("groups", "$base/groups/popular", 25),
+      Triple("tags", "$base/tags/popular", 500),
+      Triple("parodies", "$base/parodies/popular", 500),
+      Triple("artists", "$base/artists/popular", 500),
+      Triple("characters", "$base/characters/popular", 500),
+      Triple("groups", "$base/groups/popular", 500),
     )
 
     var estimatedSiteTotal = 0
@@ -364,26 +364,39 @@ class NhentaiProvider(
       }
     }
 
-    // Pass 2: Progressively paginate remaining pages in waves of 4 so every tag & its global count are indexed
+    // Pass 2: Progressively paginate remaining pages in waves of 4 with transient retry so every tag & its global count are indexed
     val semaphore = Semaphore(permits = 4)
     for ((_, sectionUrl, targetMaxPage) in sectionLastPages) {
       var page = 2
+      var consecutiveEmptyWaves = 0
       while (page <= targetMaxPage) {
         val waveEnd = (page + 3).coerceAtMost(targetMaxPage)
         val waveTags = coroutineScope {
           (page..waveEnd).map { p ->
             async(Dispatchers.IO) {
               semaphore.withPermit {
-                runCatching {
-                  val html = executeGet("$sectionUrl?page=$p", expectJson = false)
-                  parseHtmlDetailTags(html)
+                val firstTry = runCatching {
+                  parseHtmlDetailTags(executeGet("$sectionUrl?page=$p", expectJson = false))
                 }.getOrDefault(emptyList())
+                if (firstTry.isNotEmpty()) {
+                  firstTry
+                } else {
+                  kotlinx.coroutines.delay(500L)
+                  runCatching {
+                    parseHtmlDetailTags(executeGet("$sectionUrl?page=$p", expectJson = false))
+                  }.getOrDefault(emptyList())
+                }
               }
             }
           }.awaitAll().flatten()
         }
-        if (waveTags.isEmpty()) break
-        onBatch(TagCatalogBatch(tags = waveTags, estimatedSiteTotalTags = estimatedSiteTotal))
+        if (waveTags.isEmpty()) {
+          consecutiveEmptyWaves++
+          if (consecutiveEmptyWaves >= 2) break
+        } else {
+          consecutiveEmptyWaves = 0
+          onBatch(TagCatalogBatch(tags = waveTags, estimatedSiteTotalTags = estimatedSiteTotal))
+        }
         page = waveEnd + 1
       }
     }

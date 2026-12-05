@@ -6,6 +6,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -574,8 +576,12 @@ private fun TranslatedBubblesOverlay(
 ) {
   if (translation.bubbles.isEmpty()) return
   val density = LocalDensity.current
+  val fadeAlpha = remember(translation.pageIndex) { Animatable(0f) }
+  LaunchedEffect(translation.pageIndex) {
+    fadeAlpha.animateTo(1f, animationSpec = tween(durationMillis = 180))
+  }
 
-  BoxWithConstraints(modifier = modifier) {
+  BoxWithConstraints(modifier = modifier.graphicsLayer { alpha = fadeAlpha.value }) {
     val containerW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
     val containerH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
     val imgAspect = translation.imageWidth.toFloat().coerceAtLeast(1f) /

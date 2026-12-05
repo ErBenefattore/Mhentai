@@ -58,6 +58,7 @@ class GalleryRepository(
   private val lastSyncedAtByBucket = ConcurrentHashMap<TagTaxonomyBucket, Long>()
   private val syncingBuckets = ConcurrentHashMap.newKeySet<TagTaxonomyBucket>()
   private val searchingRemoteBuckets = ConcurrentHashMap.newKeySet<TagTaxonomyBucket>()
+  private val bootRefreshedBuckets = ConcurrentHashMap.newKeySet<TagTaxonomyBucket>()
 
   // Dedicated non-cancelling scope + per-site concurrency limiters so self-updates to observedTags
   // NEVER cancel in-flight global count HTTP requests or permanently drop tag counts!
@@ -142,19 +143,14 @@ class GalleryRepository(
    */
   suspend fun warmUpSiteTags(source: GallerySource, force: Boolean = false) = withContext(Dispatchers.IO) {
     val bucket = TagTaxonomyBucket.forSource(source)
-    val now = System.currentTimeMillis()
     val map = tagFrequencyByBucket[bucket]
     val existingCount = map?.size ?: 0
-    val countedSize = map?.values?.count { it.count > 0 } ?: 0
-    val lastSynced = lastSyncedAtByBucket[bucket] ?: 0L
-    // For nhentai and Hitomi, if an older cached catalog had <100 counted tags, treat it as stale and re-sync counts!
-    val hasMeaningfulCounts = bucket == TagTaxonomyBucket.EHENTAI || countedSize >= 100
-    val isFreshEnough = existingCount >= 500 && hasMeaningfulCounts && (now - lastSynced) < TAG_CACHE_TTL_MS
     if (force) {
       val prefix = "${bucket.key}:"
       failedCountCooldownByKey.keys.removeAll { it.startsWith(prefix) }
+      bootRefreshedBuckets.remove(bucket)
     }
-    if (!force && isFreshEnough) {
+    if (!force && bootRefreshedBuckets.contains(bucket) && existingCount >= 500) {
       publishStats(bucket)
       return@withContext
     }
@@ -169,7 +165,7 @@ class GalleryRepository(
         if (batch.estimatedSiteTotalTags > 0) {
           globalTotalByBucket.merge(bucket, batch.estimatedSiteTotalTags, ::maxOf)
         }
-        val changed = mergeTagsIntoMap(targetMap, batch.tags)
+        val changed = mergeTagsIntoMap(targetMap, batch.tags, allowCountOverwrite = true)
         if (batch.tags.isNotEmpty()) receivedAny = true
         batchCounter++
         if (changed || batch.estimatedSiteTotalTags > 0) {
@@ -180,8 +176,19 @@ class GalleryRepository(
         }
       }
       if (receivedAny) {
+        bootRefreshedBuckets.add(bucket)
         lastSyncedAtByBucket[bucket] = System.currentTimeMillis()
         persistBucket(bucket)
+        if (bucket == TagTaxonomyBucket.EHENTAI) {
+          val topCounted = tagFrequencyByBucket[bucket]?.values
+            ?.filter { it.count > 0 }
+            ?.sortedByDescending { it.count }
+            ?.take(40)
+            .orEmpty()
+          if (topCounted.isNotEmpty()) {
+            enqueueMissingGlobalCounts(source, topCounted, forceRefresh = true)
+          }
+        }
       }
     } finally {
       syncingBuckets.remove(bucket)
@@ -207,7 +214,7 @@ class GalleryRepository(
       }.getOrDefault(emptyList())
       if (fetched.isNotEmpty()) {
         val map = tagFrequencyByBucket[bucket] ?: return@withContext
-        if (mergeTagsIntoMap(map, fetched)) {
+        if (mergeTagsIntoMap(map, fetched, allowCountOverwrite = true)) {
           publishBuckets(setOf(bucket))
           persistBucket(bucket)
         }
@@ -231,6 +238,7 @@ class GalleryRepository(
   fun enqueueMissingGlobalCounts(
     source: GallerySource,
     tags: List<GalleryTag>,
+    forceRefresh: Boolean = false,
   ) {
     if (tags.isEmpty()) return
     val bucket = TagTaxonomyBucket.forSource(source)
@@ -250,7 +258,7 @@ class GalleryRepository(
       if (cleanName.isBlank()) continue
       val key = "${tag.type.apiType}:${cleanName.lowercase()}"
       val existing = map[key]
-      if ((existing?.count ?: 0) > 0) continue
+      if (!forceRefresh && (existing?.count ?: 0) > 0) continue
 
       val attemptKey = "${bucket.key}:$key"
       val failedUntil = failedCountCooldownByKey[attemptKey]
@@ -261,7 +269,7 @@ class GalleryRepository(
         try {
           semaphore.withPermit {
             // Re-check in case another sync/search populated the count while queued
-            if ((map[key]?.count ?: 0) > 0) return@withPermit
+            if (!forceRefresh && (map[key]?.count ?: 0) > 0) return@withPermit
             val liveCount = try {
               provider.fetchTagGlobalCount(source, tag)
             } catch (ce: CancellationException) {
@@ -272,7 +280,7 @@ class GalleryRepository(
             if (liveCount > 0) {
               failedCountCooldownByKey.remove(attemptKey)
               val prev = map[key]
-              val nextCount = maxOf(prev?.count ?: 0, liveCount)
+              val nextCount = if (forceRefresh) liveCount else maxOf(prev?.count ?: 0, liveCount)
               map[key] = (prev ?: tag).copy(name = cleanName, count = nextCount)
               publishBuckets(setOf(bucket))
               val updates = persistCounter?.incrementAndGet() ?: 1
@@ -337,6 +345,7 @@ class GalleryRepository(
   private fun mergeTagsIntoMap(
     map: ConcurrentHashMap<String, GalleryTag>,
     tags: List<GalleryTag>,
+    allowCountOverwrite: Boolean = false,
   ): Boolean {
     var changed = false
     for (tag in tags) {
@@ -344,8 +353,10 @@ class GalleryRepository(
       if (cleanName.isBlank()) continue
       val key = "${tag.type.apiType}:${cleanName.lowercase()}"
       val existing = map[key]
-      // Preserve true global gallery counts ONLY (never fabricate local +1 counts)
-      val nextCount = maxOf(existing?.count ?: 0, tag.count.coerceAtLeast(0))
+      val nextCount = when {
+        allowCountOverwrite && tag.count > 0 -> tag.count
+        else -> maxOf(existing?.count ?: 0, tag.count.coerceAtLeast(0))
+      }
       if (existing == null || existing.count != nextCount) {
         map[key] = tag.copy(name = cleanName, count = nextCount)
         changed = true
@@ -402,6 +413,12 @@ class GalleryRepository(
     val enriched = enrichWithLocalState(result.galleries)
     enriched.forEach { ephemeralCache[it.storageKey] = it }
     harvestTags(enriched)
+    if (source == GallerySource.NHENTAI &&
+      !bootRefreshedBuckets.contains(TagTaxonomyBucket.NHENTAI) &&
+      !syncingBuckets.contains(TagTaxonomyBucket.NHENTAI)
+    ) {
+      countResolverScope.launch { warmUpSiteTags(GallerySource.NHENTAI) }
+    }
     return result.copy(galleries = enriched)
   }
 
@@ -422,6 +439,12 @@ class GalleryRepository(
     val enriched = enrichWithLocalState(result.galleries)
     enriched.forEach { ephemeralCache[it.storageKey] = it }
     harvestTags(enriched)
+    if (source == GallerySource.NHENTAI &&
+      !bootRefreshedBuckets.contains(TagTaxonomyBucket.NHENTAI) &&
+      !syncingBuckets.contains(TagTaxonomyBucket.NHENTAI)
+    ) {
+      countResolverScope.launch { warmUpSiteTags(GallerySource.NHENTAI) }
+    }
     return result.copy(galleries = enriched)
   }
 

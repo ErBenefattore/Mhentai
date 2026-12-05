@@ -118,4 +118,32 @@ class TagAutocompleteTest {
     assertEquals(TagType.CATEGORY, tags[4].type)
     assertEquals(TagType.LANGUAGE, tags[5].type)
   }
+
+  @Test
+  fun `empty query and popularDiscoveryTags rank strictly by host count with zero filtering`() {
+    val indexed = listOf(
+      GalleryTag(id = 1, type = TagType.TAG, name = "female:loli", count = 200814),
+      GalleryTag(id = 2, type = TagType.TAG, name = "female:big breasts", count = 479403),
+      GalleryTag(id = 3, type = TagType.TAG, name = "male:sole male", count = 402224),
+    ) + (4..85).map { i ->
+      GalleryTag(id = i, type = TagType.TAG, name = "tag $i", count = 1000 - i)
+    }
+
+    val emptyQuerySuggestions = TagDictionary.suggest(
+      rawInput = "",
+      activeSource = GallerySource.HITOMI,
+      indexedTags = indexed,
+    )
+    assertEquals(80, emptyQuerySuggestions.size)
+    val nonOp = emptyQuerySuggestions.filterNot { it.isOperator }
+    assertEquals("female:big breasts", nonOp[0].name)
+    assertEquals("male:sole male", nonOp[1].name)
+    assertEquals("female:loli", nonOp[2].name)
+
+    val discovery = TagDictionary.popularDiscoveryTags(GallerySource.HITOMI, indexed)
+    assertEquals(20, discovery.size)
+    assertEquals("female:big breasts", discovery[0].name)
+    assertEquals("male:sole male", discovery[1].name)
+    assertEquals("female:loli", discovery[2].name)
+  }
 }

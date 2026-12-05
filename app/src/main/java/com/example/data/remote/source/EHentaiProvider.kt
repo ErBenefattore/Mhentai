@@ -411,7 +411,6 @@ class EHentaiProvider(
           break
         }
       }
-      if (merged.isNotEmpty()) break
     }
 
     // Direct live /tag/<ns>:<term> probe fallback if tagsuggest returned no exact match

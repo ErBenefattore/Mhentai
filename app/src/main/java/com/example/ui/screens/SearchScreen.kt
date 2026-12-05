@@ -98,6 +98,7 @@ fun SearchScreen(
   viewModel: MainViewModel,
   bottomContentPadding: PaddingValues,
   onGalleryClick: (String, String) -> Unit,
+  onOpenReader: (String, Int) -> Unit,
   onOpenOfflineLibrary: () -> Unit,
   onOpenNetworkSettings: () -> Unit,
   modifier: Modifier = Modifier,
@@ -894,6 +895,10 @@ fun SearchScreen(
               onLongClick = {
                 haptics.heavy()
                 viewModel.toggleFavorite(gallery, showFeedback = true)
+              },
+              onDoubleClick = {
+                haptics.confirm()
+                onOpenReader(gallery.storageKey, (gallery.lastReadPage - 1).coerceAtLeast(0))
               },
             )
           }

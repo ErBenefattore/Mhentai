@@ -4,10 +4,13 @@ import android.util.Log
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.HarmBlockThreshold
+import com.google.firebase.ai.type.HarmCategory
 import com.google.firebase.ai.type.PromptBlockedException
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ResponseStoppedException
+import com.google.firebase.ai.type.SafetySetting
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
@@ -47,8 +50,9 @@ class GeminiMangaTranslator {
     private const val TAG = "GeminiMangaTranslator"
     private const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
     private const val FALLBACK_MODEL = "gemini-4-hydrogen"
-    private const val PRIMARY_TIMEOUT_MS = 12_000L
-    private const val FALLBACK_TIMEOUT_MS = 22_000L
+    private const val PRIMARY_TIMEOUT_MS = 9_000L
+    private const val FALLBACK_TIMEOUT_MS = 16_000L
+    private const val AUTH_COOLDOWN_MS = 5 * 60 * 1000L
 
     private val TRANSIENT_HTTP_STATUS_REGEX = Regex("""\b(?:429|503|504)\b""")
     private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("""\b(?:400|401|403)\b""")
@@ -92,15 +96,27 @@ class GeminiMangaTranslator {
     )
   }
 
+  @Volatile private var authCooldownUntilMs: Long = 0L
+
+  fun resetAuthCooldown() {
+    authCooldownUntilMs = 0L
+  }
+
   private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
     Firebase.ai.generativeModel(
       modelName = modelName,
       systemInstruction = systemPrompt,
+      safetySettings = listOf(
+        SafetySetting(HarmCategory.HARASSMENT, HarmBlockThreshold.OFF),
+        SafetySetting(HarmCategory.HATE_SPEECH, HarmBlockThreshold.OFF),
+        SafetySetting(HarmCategory.SEXUALLY_EXPLICIT, HarmBlockThreshold.OFF),
+        SafetySetting(HarmCategory.DANGEROUS_CONTENT, HarmBlockThreshold.OFF),
+      ),
       generationConfig = generationConfig {
         responseMimeType = "application/json"
         responseSchema = mangaPageSchema
-        temperature = 0.35f
-        maxOutputTokens = 2048
+        temperature = 0.25f
+        maxOutputTokens = 1536
         thinkingConfig = thinkingConfig {
           thinkingLevel = level
         }
@@ -138,6 +154,26 @@ class GeminiMangaTranslator {
     }
     val msg = e.message.orEmpty().lowercase()
     return "safety" in msg || "blocked" in msg || "prohibited" in msg || "recitation" in msg
+  }
+
+  private fun isAuthOrTokenError(e: Exception): Boolean {
+    var cause: Throwable? = e
+    while (cause != null) {
+      val msg = cause.message.orEmpty().lowercase()
+      if ("app check" in msg ||
+        "token" in msg ||
+        "attestation" in msg ||
+        "unauthenticated" in msg ||
+        "permission" in msg ||
+        "401" in msg ||
+        "403" in msg ||
+        "404" in msg
+      ) {
+        return true
+      }
+      cause = cause.cause
+    }
+    return false
   }
 
   private fun isNetworkUnavailable(e: Exception): Boolean {
@@ -178,6 +214,9 @@ class GeminiMangaTranslator {
     bubbles: List<MangaBubbleInput>,
   ): GeminiTranslationOutcome {
     if (bubbles.isEmpty()) return GeminiTranslationOutcome.Success(emptyMap())
+    if (System.currentTimeMillis() < authCooldownUntilMs) {
+      return GeminiTranslationOutcome.OfflineOrUnavailable("Using fast on-device translator.")
+    }
 
     val promptText = buildString(capacity = 96 + bubbles.size * 24) {
       append("Title: ").append(galleryTitle.take(80)).append('\n')
@@ -224,10 +263,15 @@ class GeminiMangaTranslator {
           Log.w(TAG, "Network unavailable for Gemini; falling back to offline engine", e)
           GeminiTranslationOutcome.OfflineOrUnavailable("Offline — using on-device translator.")
         }
+        isAuthOrTokenError(e) -> {
+          authCooldownUntilMs = System.currentTimeMillis() + AUTH_COOLDOWN_MS
+          Log.w(TAG, "Firebase AI / App Check token unavailable; using fast on-device translator", e)
+          GeminiTranslationOutcome.OfflineOrUnavailable("Using fast on-device translator.")
+        }
         else -> {
-          Log.e(TAG, "Gemini translation failed", e)
-          GeminiTranslationOutcome.FatalError(
-            e.localizedMessage ?: "Gemini translation failed."
+          Log.e(TAG, "Gemini translation failed; falling back to offline engine", e)
+          GeminiTranslationOutcome.OfflineOrUnavailable(
+            e.localizedMessage ?: "Using on-device translator."
           )
         }
       }
@@ -235,7 +279,12 @@ class GeminiMangaTranslator {
   }
 
   private fun parseBubblesJson(jsonString: String): Map<Int, String> {
-    val root = JSONObject(jsonString)
+    val clean = jsonString.trim()
+      .removePrefix("```json")
+      .removePrefix("```")
+      .removeSuffix("```")
+      .trim()
+    val root = JSONObject(clean)
     val array = root.optJSONArray("b") ?: root.optJSONArray("bubbles") ?: return emptyMap()
     val result = LinkedHashMap<Int, String>(array.length())
     for (i in 0 until array.length()) {

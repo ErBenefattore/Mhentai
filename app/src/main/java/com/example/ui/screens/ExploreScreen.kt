@@ -552,6 +552,10 @@ fun ExploreScreen(
                   haptics.heavy()
                   viewModel.toggleFavorite(gallery, showFeedback = true)
                 },
+                onDoubleClick = {
+                  haptics.confirm()
+                  onOpenReader(gallery.storageKey, (gallery.lastReadPage - 1).coerceAtLeast(0))
+                },
               )
             }
 

@@ -233,7 +233,7 @@ class MainViewModel(
       indexedTags = indexedTags,
       namespaceFilterKey = effectiveTab.namespaceKey,
       operatorsOnly = effectiveTab.operatorsOnly,
-      limit = 45,
+      limit = 80,
     )
   }.flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,

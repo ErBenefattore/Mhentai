@@ -107,7 +107,7 @@ object TagDictionary {
     indexedTags: List<GalleryTag>,
     namespaceFilterKey: String? = null,
     operatorsOnly: Boolean = false,
-    limit: Int = 45,
+    limit: Int = 80,
   ): List<TagSuggestion> {
     val bucket = TagTaxonomyBucket.forSource(activeSource)
     val siteEntries = SiteTagCatalogs.entriesFor(bucket)
@@ -217,7 +217,6 @@ object TagDictionary {
 
         if (queryTerm.isEmpty()) {
           // indexedTags is already sorted descending by global count; keep scanning while tags still carry counts
-          // so every counted counted/curated tag merges its live global count before we stop at maxEmptyScan.
           if (tag.count == 0 && emptyQueryMatched >= maxEmptyScan) break
           emptyQueryMatched++
         } else if (!matchesAlias) {
@@ -264,12 +263,19 @@ object TagDictionary {
       }
     }
 
+    val comparator = if (queryTerm.isEmpty() && !operatorsOnly) {
+      compareByDescending<Pair<Int, TagSuggestion>> { if (it.second.isOperator) 0 else 1 }
+        .thenByDescending { it.second.count }
+        .thenByDescending { it.first }
+        .thenBy { it.second.displayLabel }
+    } else {
+      compareByDescending<Pair<Int, TagSuggestion>> { it.first }
+        .thenByDescending { it.second.count }
+        .thenBy { it.second.displayLabel }
+    }
+
     return scored.values
-      .sortedWith(
-        compareByDescending<Pair<Int, TagSuggestion>> { it.first }
-          .thenByDescending { it.second.count }
-          .thenBy { it.second.displayLabel }
-      )
+      .sortedWith(comparator)
       .take(limit)
       .map { it.second }
   }
@@ -282,6 +288,26 @@ object TagDictionary {
     activeSource: GallerySource,
     indexedTags: List<GalleryTag> = emptyList(),
   ): List<TagSuggestion> {
+    val countedTags = indexedTags.filter {
+      it.count > 0 && it.type != TagType.LANGUAGE && it.type != TagType.CATEGORY
+    }
+    if (countedTags.size >= 15) {
+      return countedTags
+        .sortedWith(compareByDescending<GalleryTag> { it.count }.thenBy { it.name })
+        .take(20)
+        .map { tag ->
+          val ns = resolveEffectiveNamespace(tag.type, tag.name, activeSource)
+          TagSuggestion(
+            name = tag.name,
+            namespaceKey = ns,
+            type = tag.type,
+            definition = lookupDefinition(activeSource, tag.type, tag.name),
+            count = tag.count,
+            origin = SuggestionOrigin.OBSERVED,
+          )
+        }
+    }
+
     val bucket = TagTaxonomyBucket.forSource(activeSource)
     val siteEntries = SiteTagCatalogs.entriesFor(bucket)
     val picks = SiteTagCatalogs.popularDiscoveryPicks(bucket)

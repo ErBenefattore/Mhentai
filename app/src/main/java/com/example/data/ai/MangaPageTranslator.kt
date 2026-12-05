@@ -41,6 +41,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
@@ -129,7 +130,7 @@ class MangaPageTranslator(
     private const val TAG = "MangaPageTranslator"
     private const val MAX_CACHE_ENTRIES = 120
     private const val MAX_DISK_CACHE_FILES = 240
-    private const val MAX_DECODE_DIMENSION = 1152
+    private const val MAX_DECODE_DIMENSION = 1440
     private const val DISK_CACHE_DIR_NAME = "mhentai_page_translations_v2"
 
     val supportedOfflineModels: List<OfflineLanguageModelInfo> = listOf(
@@ -189,6 +190,44 @@ class MangaPageTranslator(
   ): PageTranslationResult? {
     val key = buildCacheKey(storageKey, pageIndex, preferredLanguage, engineMode)
     return pageCache[key]
+  }
+
+  suspend fun getDiskCachedIfAvailable(
+    storageKey: String,
+    pageIndex: Int,
+    preferredLanguage: MangaSourceLanguage,
+    engineMode: TranslationEngineMode = TranslationEngineMode.GEMINI_NATURAL,
+  ): PageTranslationResult? {
+    val key = buildCacheKey(storageKey, pageIndex, preferredLanguage, engineMode)
+    pageCache[key]?.let { return it }
+    val diskHit = withContext(Dispatchers.IO) { readDiskCache(key) }
+    if (diskHit != null) {
+      pageCache[key] = diskHit
+    }
+    return diskHit
+  }
+
+  fun resetCloudCooldown() {
+    geminiTranslator.resetAuthCooldown()
+  }
+
+  fun warmUpOfflineModelAsync(gallery: Gallery, preferredLanguage: MangaSourceLanguage) {
+    val targetCode = preferredLanguage.mlKitCode ?: run {
+      val langTags = gallery.languageTags.map { it.lowercase() }
+      when {
+        langTags.any { it.contains("chinese") } -> TranslateLanguage.CHINESE
+        langTags.any { it.contains("korean") } -> TranslateLanguage.KOREAN
+        else -> TranslateLanguage.JAPANESE
+      }
+    }
+    translatorScope.launch(Dispatchers.IO) {
+      runCatching {
+        val downloaded = cachedDownloadedCodes ?: getDownloadedLanguageCodes()
+        if (targetCode !in downloaded) {
+          downloadLanguageModel(targetCode)
+        }
+      }
+    }
   }
 
   fun isInFlight(

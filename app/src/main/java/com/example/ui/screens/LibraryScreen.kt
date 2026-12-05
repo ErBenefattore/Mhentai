@@ -525,6 +525,12 @@ fun LibraryScreen(
               privacyBlur = prefs.privacyBlur,
               selectionMode = cardSelectionMode,
               isSelected = isCardSelected,
+              onDoubleClick = if (cardSelectionMode) null else {
+                {
+                  haptics.confirm()
+                  onOpenReader(gallery.storageKey, (gallery.lastReadPage - 1).coerceAtLeast(0))
+                }
+              },
               onClick = {
                 if (cardSelectionMode) {
                   toggleFavoriteSelection(gallery.storageKey)

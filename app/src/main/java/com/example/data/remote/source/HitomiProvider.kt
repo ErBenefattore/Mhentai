@@ -403,14 +403,23 @@ class HitomiProvider(
     source: GallerySource,
     onBatch: suspend (TagCatalogBatch) -> Unit,
   ) = withContext(Dispatchers.IO) {
-    // 1. Fetch Hitomi's native tagindex.hitomi.la top lists across all namespaces immediately
+    // Force fresh directory fetches on every boot/refresh so every tag's post count stays up to date
+    fetchedDirectoryPages.clear()
+
+    // 1. Fetch Hitomi's native tagindex.hitomi.la top lists + full language trie across a..z immediately
     val topFields = listOf("global", "type", "language", "female", "male", "tag", "artist", "series", "character", "group")
     val topTags = coroutineScope {
-      topFields.map { field ->
+      val fieldJobs = topFields.map { field ->
         async(Dispatchers.IO) {
           runCatching { fetchHitomiTagIndex(field, "") }.getOrDefault(emptyList())
         }
-      }.awaitAll().flatten()
+      }
+      val langLetterJobs = ('a'..'z').map { ch ->
+        async(Dispatchers.IO) {
+          runCatching { fetchHitomiTagIndex("language", ch.toString()) }.getOrDefault(emptyList())
+        }
+      }
+      (fieldJobs + langLetterJobs).awaitAll().flatten()
     }
     if (topTags.isNotEmpty()) {
       onBatch(TagCatalogBatch(tags = topTags))
@@ -447,10 +456,10 @@ class HitomiProvider(
       onBatch(TagCatalogBatch(tags = metaTags))
     }
 
-    // 2. Full A-Z + 123 Hitomi tag, series, group, artist, and character static directories (exact global count per tag!)
+    // 3. Full A-Z + 123 Hitomi tag, series, group, artist, and character static directories (exact global count per tag!)
     val letters = listOf("123") + ('a'..'z').map { it.toString() }
     val directories = listOf("alltags", "allseries", "allgroups", "allartists", "allcharacters")
-    val dirSemaphore = Semaphore(permits = 6)
+    val dirSemaphore = Semaphore(permits = 8)
 
     for (dir in directories) {
       // Process in chunks of 6 letters so batches stream cleanly to UI & disk

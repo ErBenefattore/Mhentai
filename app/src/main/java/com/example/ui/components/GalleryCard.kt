@@ -71,6 +71,7 @@ fun GalleryGridCard(
   onClick: () -> Unit,
   onLongClick: () -> Unit,
   modifier: Modifier = Modifier,
+  onDoubleClick: (() -> Unit)? = null,
   selectionMode: Boolean = false,
   isSelected: Boolean = false,
 ) {
@@ -105,6 +106,7 @@ fun GalleryGridCard(
       .combinedClickable(
         onClick = onClick,
         onLongClick = onLongClick,
+        onDoubleClick = if (selectionMode) null else onDoubleClick,
       )
       .testTag("gallery_card_${gallery.id}"),
   ) {

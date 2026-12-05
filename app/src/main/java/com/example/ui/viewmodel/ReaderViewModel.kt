@@ -14,11 +14,16 @@ import com.example.data.repository.GalleryRepository
 import com.example.model.Gallery
 import com.example.model.ReadingMode
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 data class ReaderUiState(
   val gallery: Gallery? = null,
@@ -101,6 +106,7 @@ class ReaderViewModel(
         }
         repository.recordReadingProgress(gallery, clampedStart + 1)
         if (_uiState.value.translationEnabled) {
+          mangaPageTranslator.warmUpOfflineModelAsync(gallery, _uiState.value.sourceLanguage)
           requestTranslationForPageAndNext(clampedStart, lastImageHost)
         }
       } catch (e: Exception) {
@@ -147,6 +153,9 @@ class ReaderViewModel(
       )
     }
     if (nextEnabled) {
+      _uiState.value.gallery?.let { g ->
+        mangaPageTranslator.warmUpOfflineModelAsync(g, _uiState.value.sourceLanguage)
+      }
       requestTranslationForPageAndNext(_uiState.value.currentPageZeroBased, imageHost)
     } else {
       cancelPendingTranslations()
@@ -178,6 +187,7 @@ class ReaderViewModel(
   fun setTranslationEngineMode(mode: TranslationEngineMode, imageHost: String) {
     lastImageHost = imageHost
     if (_uiState.value.translationEngineMode == mode) return
+    mangaPageTranslator.resetCloudCooldown()
     cancelPendingTranslations()
     _uiState.update {
       it.copy(
@@ -195,6 +205,7 @@ class ReaderViewModel(
 
   fun retryCurrentPageTranslation(imageHost: String) {
     lastImageHost = imageHost
+    mangaPageTranslator.resetCloudCooldown()
     val page = _uiState.value.currentPageZeroBased
     _uiState.update {
       it.copy(
@@ -227,10 +238,18 @@ class ReaderViewModel(
 
     prefetchTranslationJob?.cancel()
     prefetchTranslationJob = viewModelScope.launch {
-      val lookaheadPages = listOf(pageIndex + 1, pageIndex + 2).filter { it in 0 until total }
-      for (nextPage in lookaheadPages) {
-        if (!_uiState.value.translationEnabled) break
-        translateSinglePage(nextPage, imageHost, isPrimaryPage = false)
+      val lookaheadPages = listOf(pageIndex + 1, pageIndex + 2, pageIndex + 3).filter { it in 0 until total }
+      val sem = Semaphore(permits = 2)
+      coroutineScope {
+        lookaheadPages.map { nextPage ->
+          async {
+            sem.withPermit {
+              if (_uiState.value.translationEnabled) {
+                translateSinglePage(nextPage, imageHost, isPrimaryPage = false)
+              }
+            }
+          }
+        }.awaitAll()
       }
     }
   }
@@ -247,7 +266,7 @@ class ReaderViewModel(
     val engineMode = state.translationEngineMode
 
     if (state.translatedPages.containsKey(pageIndex)) return
-    mangaPageTranslator.getCached(gallery.storageKey, pageIndex, preferredLang, engineMode)?.let { cached ->
+    mangaPageTranslator.getDiskCachedIfAvailable(gallery.storageKey, pageIndex, preferredLang, engineMode)?.let { cached ->
       _uiState.update {
         it.copy(
           translatedPages = it.translatedPages + (pageIndex to cached),
