@@ -1,5 +1,8 @@
 package com.example
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.SiteTagIndexStore
 import com.example.data.local.TagDictionary
 import com.example.data.remote.source.HitomiProvider
 import com.example.model.GallerySource
@@ -8,6 +11,10 @@ import com.example.model.TagTaxonomyBucket
 import com.example.model.TagType
 import com.example.model.parseSearchQueryToChips
 import com.example.ui.components.SearchNamespaceTab
+import java.io.File
+import java.io.FileInputStream
+import java.util.zip.GZIPInputStream
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -145,5 +152,49 @@ class TagAutocompleteTest {
     assertEquals("female:big breasts", discovery[0].name)
     assertEquals("male:sole male", discovery[1].name)
     assertEquals("female:loli", discovery[2].name)
+  }
+
+  @Test
+  fun `bundled tag catalogs load 100 percent unfiltered authentic tags for all 3 sites`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val store = SiteTagIndexStore(context)
+
+    suspend fun loadOrFile(bucket: TagTaxonomyBucket): com.example.data.local.PersistedSiteTagCache {
+      store.loadBundledAsset(bucket)?.let { return it }
+      val file = listOf(
+        File("src/main/assets/tag_catalogs/${bucket.key}_tags.tsv.gz"),
+        File("app/src/main/assets/tag_catalogs/${bucket.key}_tags.tsv.gz"),
+      ).first { it.exists() }
+      return GZIPInputStream(FileInputStream(file)).use { gz ->
+        store.parseTsv(bucket, gz)!!
+      }
+    }
+
+    val nh = loadOrFile(TagTaxonomyBucket.NHENTAI)
+    assertTrue("Expected >10000 nhentai tags, got ${nh.tags.size}", nh.tags.size > 10_000)
+    assertTrue(nh.tags.any { it.name == "lolicon" && it.type == TagType.TAG })
+    assertTrue(nh.tags.any { it.name == "big breasts" && it.type == TagType.TAG })
+    assertTrue(nh.tags.any { it.name == "english" && it.type == TagType.LANGUAGE })
+    assertTrue(nh.tags.any { it.name == "doujinshi" && it.type == TagType.CATEGORY })
+    val nhLoli = TagDictionary.suggest("loli", GallerySource.NHENTAI, nh.tags)
+    assertTrue(nhLoli.any { it.name == "lolicon" })
+
+    val eh = loadOrFile(TagTaxonomyBucket.EHENTAI)
+    assertTrue("Expected >40000 ehentai tags, got ${eh.tags.size}", eh.tags.size > 40_000)
+    assertTrue(eh.tags.any { it.name == "female:big breasts" && it.type == TagType.TAG })
+    assertTrue(eh.tags.any { it.name == "male:shotacon" && it.type == TagType.TAG })
+    assertTrue(eh.tags.any { it.name == "location:onsen" && it.type == TagType.TAG })
+    assertTrue(eh.tags.any { it.name == "reclass:doujinshi" && it.type == TagType.CATEGORY })
+    assertTrue(eh.tags.any { it.name == "other:full color" && it.type == TagType.TAG })
+    val ehCheongsam = TagDictionary.suggest("cheongsam", GallerySource.EHENTAI, eh.tags)
+    assertTrue(ehCheongsam.any { it.name == "female:chinese dress" })
+
+    val hitomi = loadOrFile(TagTaxonomyBucket.HITOMI)
+    assertTrue("Expected >20000 hitomi tags, got ${hitomi.tags.size}", hitomi.tags.size > 20_000)
+    assertTrue(hitomi.tags.any { it.name == "female:loli" && it.count > 0 })
+    assertTrue(hitomi.tags.any { it.name == "female:big breasts" && it.count > 0 })
+    assertTrue(hitomi.tags.any { it.name == "original" && it.type == TagType.PARODY && it.count > 0 })
+    assertTrue(hitomi.tags.any { it.name == "doujinshi" && it.type == TagType.CATEGORY && it.count > 0 })
+    assertTrue(hitomi.tags.any { it.name == "english" && it.type == TagType.LANGUAGE && it.count > 0 })
   }
 }

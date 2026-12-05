@@ -30,49 +30,13 @@ data class TagSuggestion(
 }
 
 /**
- * High-speed per-site tag autocomplete & definition engine designed to search 50,000+ tags per site
- * off the main thread while merging site-native definitions with live global gallery counts.
+ * High-speed per-site tag autocomplete & definition engine over 100% authentic, unfiltered
+ * bundled and live-synced host tag catalogs.
  */
 object TagDictionary {
 
-  private val definitionsByBucket: Map<TagTaxonomyBucket, Map<String, String>> =
-    TagTaxonomyBucket.entries.associateWith { bucket ->
-      SiteTagCatalogs.entriesFor(bucket)
-        .filterNot { it.isOperator }
-        .associate { "${it.namespaceKey}:${it.name.lowercase()}" to it.definition }
-    }
-
-  private val bareDefinitionsByBucket: Map<TagTaxonomyBucket, Map<String, String>> =
-    TagTaxonomyBucket.entries.associateWith { bucket ->
-      SiteTagCatalogs.entriesFor(bucket)
-        .filterNot { it.isOperator }
-        .associate { stripExplicitNamespacePrefix(it.name).lowercase() to it.definition }
-    }
-
-  private val aliasesByBucket: Map<TagTaxonomyBucket, Map<String, List<String>>> =
-    TagTaxonomyBucket.entries.associateWith { bucket ->
-      SiteTagCatalogs.entriesFor(bucket)
-        .filterNot { it.isOperator || it.aliases.isEmpty() }
-        .associate { "${it.namespaceKey}:${it.name.lowercase()}" to it.aliases }
-    }
-
-  private val bareAliasesByBucket: Map<TagTaxonomyBucket, Map<String, List<String>>> =
-    TagTaxonomyBucket.entries.associateWith { bucket ->
-      SiteTagCatalogs.entriesFor(bucket)
-        .filterNot { it.isOperator || it.aliases.isEmpty() }
-        .associate { stripExplicitNamespacePrefix(it.name).lowercase() to it.aliases }
-    }
-
   fun lookupDefinition(source: GallerySource, type: TagType, name: String): String {
-    val bucket = TagTaxonomyBucket.forSource(source)
     val ns = resolveEffectiveNamespace(type, name, source)
-    val lower = name.trim().lowercase()
-    val bare = stripExplicitNamespacePrefix(lower)
-
-    definitionsByBucket[bucket]?.get("$ns:$lower")?.let { return it }
-    definitionsByBucket[bucket]?.get("$ns:$ns:$bare")?.let { return it }
-    bareDefinitionsByBucket[bucket]?.get(bare)?.let { return it }
-
     val siteLabel = source.displayName
     return when (ns) {
       "female" -> "Female tag on $siteLabel."
@@ -98,8 +62,7 @@ object TagDictionary {
 
   /**
    * Computes ranked autocomplete suggestions strictly scoped to [activeSource]'s taxonomy
-   * and [indexedTags] (persisted full catalog + live remote tags + browsed tags) for that site.
-   * Optimized to scan 50,000+ tags in a few milliseconds on Dispatchers.Default.
+   * and [indexedTags] (authentic bundled catalog + live synced/browsed tags) for that site.
    */
   fun suggest(
     rawInput: String,
@@ -110,7 +73,7 @@ object TagDictionary {
     limit: Int = 80,
   ): List<TagSuggestion> {
     val bucket = TagTaxonomyBucket.forSource(activeSource)
-    val siteEntries = SiteTagCatalogs.entriesFor(bucket)
+    val operators = SiteTagCatalogs.operatorsFor(bucket)
 
     val activeToken = extractActiveToken(rawInput)
     val isNegated = activeToken.startsWith("-")
@@ -148,108 +111,47 @@ object TagDictionary {
     }
 
     val effectiveNsFilter = explicitNs ?: namespaceFilterKey
-    val scored = LinkedHashMap<String, Pair<Int, TagSuggestion>>(256)
-    val hasSyncedCatalog = indexedTags.size >= 100
-    val alwaysAllowSeedNs = setOf("language", "category", "type", "reclass")
 
-    // 1. Site-specific operators, finite meta-namespaces, and offline fallback dictionary
-    for (entry in siteEntries) {
-      if (operatorsOnly && !entry.isOperator) continue
-      if (!operatorsOnly && isRawOperatorClause &&
-        !entry.name.startsWith("pages:") && !entry.name.startsWith("uploaded:")
-      ) {
-        continue
+    // 1. Operators-only or raw operator clause (pages:, uploaded:)
+    if (operatorsOnly || isRawOperatorClause) {
+      return operators.mapNotNull { op ->
+        if (isRawOperatorClause && !op.name.startsWith("pages:") && !op.name.startsWith("uploaded:")) {
+          return@mapNotNull null
+        }
+        val score = scoreOperator(queryTerm, queryWords, op)
+        if (score <= 0) return@mapNotNull null
+        score to TagSuggestion(
+          name = op.name,
+          namespaceKey = "op",
+          type = op.type,
+          definition = op.definition,
+          count = 0,
+          origin = SuggestionOrigin.OPERATOR,
+          isOperator = true,
+          insertTemplate = op.insertTemplate,
+          defaultExclude = false,
+        )
       }
-      if (hasSyncedCatalog && !entry.isOperator && entry.namespaceKey !in alwaysAllowSeedNs) continue
-      if (effectiveNsFilter != null && !operatorsOnly) {
-        if (entry.isOperator) continue
-        if (entry.namespaceKey != effectiveNsFilter) continue
-      }
-
-      val matchScore = scoreMatch(
-        query = queryTerm,
-        queryWords = queryWords,
-        name = entry.name,
-        aliases = entry.aliases,
-        definition = entry.definition,
-        basePopularity = entry.popularity,
-      )
-      if (matchScore <= 0) continue
-
-      val dedupeKey = if (entry.isOperator) "op:${entry.name}" else "${entry.namespaceKey}:${entry.name.lowercase()}"
-      scored[dedupeKey] = matchScore to TagSuggestion(
-        name = entry.name,
-        namespaceKey = entry.namespaceKey,
-        type = entry.type,
-        definition = entry.definition,
-        count = 0,
-        origin = if (entry.isOperator) SuggestionOrigin.OPERATOR else SuggestionOrigin.DICTIONARY,
-        isOperator = entry.isOperator,
-        insertTemplate = entry.insertTemplate,
-        defaultExclude = isNegated && !entry.isOperator,
-      )
+        .sortedWith(compareByDescending<Pair<Int, TagSuggestion>> { it.first }.thenBy { it.second.name })
+        .take(limit)
+        .map { it.second }
     }
 
-    // 2. Full site-specific catalog (up to 60,000+ tags — fast scan with pre-sorted top cap on empty query)
-    if (!operatorsOnly && !isRawOperatorClause && indexedTags.isNotEmpty()) {
-      var emptyQueryMatched = 0
-      val maxEmptyScan = limit * 4
-      val isMultiWord = queryWords.size > 1
-      val bucketAliases = aliasesByBucket[bucket].orEmpty()
-      val bucketBareAliases = bareAliasesByBucket[bucket].orEmpty()
-
-      for (tag in indexedTags) {
+    // 2. Empty query: collect up to limit (or all counted tags) and sort by count descending
+    if (queryTerm.isEmpty()) {
+      if (indexedTags.isEmpty()) return emptyList()
+      val results = ArrayList<Pair<Int, TagSuggestion>>(limit.coerceAtMost(indexedTags.size))
+      val seen = HashSet<String>(limit * 2)
+      for (idx in indexedTags.indices) {
+        val tag = indexedTags[idx]
         val cleanName = tag.name
         if (cleanName.isEmpty()) continue
         val ns = resolveEffectiveNamespace(tag.type, cleanName, activeSource)
         if (effectiveNsFilter != null && ns != effectiveNsFilter) continue
-
-        val lowerName = cleanName.lowercase()
-        val bareLower = stripExplicitNamespacePrefix(lowerName)
-        val aliases = bucketAliases["$ns:$lowerName"]
-          ?: bucketAliases["$ns:$ns:$bareLower"]
-          ?: bucketBareAliases[bareLower]
-          ?: emptyList()
-
-        val matchesAlias = queryTerm.isNotEmpty() && aliases.any {
-          it.replace('_', ' ').contains(queryTerm, ignoreCase = true)
-        }
-
-        if (queryTerm.isEmpty()) {
-          // indexedTags is already sorted descending by global count; keep scanning while tags still carry counts
-          if (tag.count == 0 && emptyQueryMatched >= maxEmptyScan) break
-          emptyQueryMatched++
-        } else if (!matchesAlias) {
-          if (isMultiWord) {
-            // Fast multi-word precheck across 55k tags (normalizing -, _, and spaces)
-            if (!matchesAllWordsFast(cleanName, queryWords)) continue
-          } else {
-            // Fast substring precheck with hyphen/underscore/compact fallback for tags like x-ray / foot job
-            if (!matchesSingleQueryFast(cleanName, queryTerm)) continue
-          }
-        }
-
-        val basePop = popularityFromGlobalCount(tag.count)
-        var matchScore = scoreIndexedTagFast(
-          query = queryTerm,
-          queryWords = queryWords,
-          name = cleanName,
-          basePopularity = basePop,
-        )
-        if (matchScore <= 0 && matchesAlias) {
-          val exactAlias = aliases.any { it.replace('_', ' ').equals(queryTerm, ignoreCase = true) }
-          matchScore = (if (exactAlias) 960 else 780) + basePop
-        }
-        if (matchScore <= 0) continue
-
         val dedupeKey = "$ns:${cleanName.lowercase()}"
-        val existing = scored[dedupeKey]
-        if (existing != null) {
-          scored[dedupeKey] = maxOf(existing.first, matchScore + 12) to existing.second.copy(
-            count = maxOf(existing.second.count, tag.count),
-          )
-        } else {
-          scored[dedupeKey] = matchScore to TagSuggestion(
+        if (!seen.add(dedupeKey)) continue
+        results.add(
+          idx to TagSuggestion(
             name = cleanName,
             namespaceKey = ns,
             type = tag.type,
@@ -259,81 +161,164 @@ object TagDictionary {
             isOperator = false,
             defaultExclude = isNegated,
           )
+        )
+        if (results.size >= limit * 4 && tag.count == 0) break
+      }
+      return results
+        .sortedWith(
+          compareByDescending<Pair<Int, TagSuggestion>> { it.second.count }
+            .thenBy { it.first }
+            .thenBy { it.second.displayLabel }
+        )
+        .take(limit)
+        .map { it.second }
+    }
+
+    // 3. Non-empty query: single-pass scan over indexedTags + alias expansion + matching operators
+    val aliasesMap = SiteTagCatalogs.queryAliasesFor(bucket)
+    val exactAliasTargets = HashSet<String>()
+    val prefixAliasTargets = HashSet<String>()
+    for ((alias, targets) in aliasesMap) {
+      if (alias.equals(queryTerm, ignoreCase = true)) {
+        for (t in targets) exactAliasTargets.add(t.lowercase())
+      } else if (alias.startsWith(queryTerm, ignoreCase = true)) {
+        for (t in targets) prefixAliasTargets.add(t.lowercase())
+      }
+    }
+    val hasAliasTargets = exactAliasTargets.isNotEmpty() || prefixAliasTargets.isNotEmpty()
+    val isMultiWord = queryWords.size > 1
+
+    data class ScoredCandidate(val score: Int, val catalogIdx: Int, val suggestion: TagSuggestion)
+
+    val deduped = LinkedHashMap<String, ScoredCandidate>(256)
+
+    if (effectiveNsFilter == null) {
+      for (op in operators) {
+        if (op.name.startsWith(queryTerm, ignoreCase = true) ||
+          op.aliases.any { it.startsWith(queryTerm, ignoreCase = true) }
+        ) {
+          val opScore = scoreOperator(queryTerm, queryWords, op)
+          if (opScore > 0) {
+            deduped["op:${op.name}"] = ScoredCandidate(
+              score = opScore,
+              catalogIdx = -1,
+              suggestion = TagSuggestion(
+                name = op.name,
+                namespaceKey = "op",
+                type = op.type,
+                definition = op.definition,
+                count = 0,
+                origin = SuggestionOrigin.OPERATOR,
+                isOperator = true,
+                insertTemplate = op.insertTemplate,
+                defaultExclude = false,
+              ),
+            )
+          }
         }
       }
     }
 
-    val comparator = if (queryTerm.isEmpty() && !operatorsOnly) {
-      compareByDescending<Pair<Int, TagSuggestion>> { if (it.second.isOperator) 0 else 1 }
-        .thenByDescending { it.second.count }
-        .thenByDescending { it.first }
-        .thenBy { it.second.displayLabel }
-    } else {
-      compareByDescending<Pair<Int, TagSuggestion>> { it.first }
-        .thenByDescending { it.second.count }
-        .thenBy { it.second.displayLabel }
+    for (idx in indexedTags.indices) {
+      val tag = indexedTags[idx]
+      val cleanName = tag.name
+      if (cleanName.isEmpty()) continue
+      val ns = resolveEffectiveNamespace(tag.type, cleanName, activeSource)
+      if (effectiveNsFilter != null && ns != effectiveNsFilter) continue
+
+      val basePop = popularityFromGlobalCount(tag.count)
+      var matchScore = 0
+
+      if (hasAliasTargets) {
+        val bareLower = stripExplicitNamespacePrefix(cleanName.lowercase()).replace('_', ' ')
+        if (bareLower in exactAliasTargets) {
+          matchScore = 960 + basePop
+        } else if (bareLower in prefixAliasTargets) {
+          matchScore = 800 + basePop
+        }
+      }
+
+      if (matchScore <= 0) {
+        if (isMultiWord) {
+          if (!matchesAllWordsFast(cleanName, queryWords)) continue
+        } else {
+          if (!matchesSingleQueryFast(cleanName, queryTerm)) continue
+        }
+        matchScore = scoreIndexedTagFast(
+          query = queryTerm,
+          queryWords = queryWords,
+          name = cleanName,
+          basePopularity = basePop,
+        )
+      }
+
+      if (matchScore <= 0) continue
+
+      val dedupeKey = "$ns:${cleanName.lowercase()}"
+      val existing = deduped[dedupeKey]
+      if (existing != null) {
+        if (matchScore > existing.score || tag.count > existing.suggestion.count) {
+          deduped[dedupeKey] = ScoredCandidate(
+            score = maxOf(existing.score, matchScore),
+            catalogIdx = minOf(existing.catalogIdx, idx),
+            suggestion = existing.suggestion.copy(count = maxOf(existing.suggestion.count, tag.count)),
+          )
+        }
+      } else {
+        deduped[dedupeKey] = ScoredCandidate(
+          score = matchScore,
+          catalogIdx = idx,
+          suggestion = TagSuggestion(
+            name = cleanName,
+            namespaceKey = ns,
+            type = tag.type,
+            definition = lookupDefinition(activeSource, tag.type, cleanName),
+            count = tag.count,
+            origin = SuggestionOrigin.OBSERVED,
+            isOperator = false,
+            defaultExclude = isNegated,
+          ),
+        )
+      }
     }
 
-    return scored.values
-      .sortedWith(comparator)
+    return deduped.values
+      .sortedWith(
+        compareByDescending<ScoredCandidate> { it.score }
+          .thenByDescending { it.suggestion.count }
+          .thenBy { it.catalogIdx }
+          .thenBy { it.suggestion.displayLabel }
+      )
       .take(limit)
-      .map { it.second }
+      .map { it.suggestion }
   }
 
   /**
-   * Returns site-specific popular discovery tags for [activeSource], blending live global counts
-   * and surfacing top live global-count tags from the synced catalog when available.
+   * Returns top popular content tags for [activeSource] directly from [indexedTags] with zero filtering.
    */
   fun popularDiscoveryTags(
     activeSource: GallerySource,
     indexedTags: List<GalleryTag> = emptyList(),
   ): List<TagSuggestion> {
+    if (indexedTags.isEmpty()) return emptyList()
     val countedTags = indexedTags.filter {
       it.count > 0 && it.type != TagType.LANGUAGE && it.type != TagType.CATEGORY
     }
-    if (countedTags.size >= 15) {
-      return countedTags
-        .sortedWith(compareByDescending<GalleryTag> { it.count }.thenBy { it.name })
-        .take(20)
-        .map { tag ->
-          val ns = resolveEffectiveNamespace(tag.type, tag.name, activeSource)
-          TagSuggestion(
-            name = tag.name,
-            namespaceKey = ns,
-            type = tag.type,
-            definition = lookupDefinition(activeSource, tag.type, tag.name),
-            count = tag.count,
-            origin = SuggestionOrigin.OBSERVED,
-          )
-        }
+    val sourceList = if (countedTags.size >= 15) {
+      countedTags.sortedWith(compareByDescending<GalleryTag> { it.count }.thenBy { it.name })
+    } else {
+      indexedTags.filter { it.type != TagType.LANGUAGE && it.type != TagType.CATEGORY }
     }
-
-    val bucket = TagTaxonomyBucket.forSource(activeSource)
-    val siteEntries = SiteTagCatalogs.entriesFor(bucket)
-    val picks = SiteTagCatalogs.popularDiscoveryPicks(bucket)
-
-    val countByKey = HashMap<String, Int>(indexedTags.size.coerceAtMost(4096))
-    for (tag in indexedTags) {
-      if (tag.count <= 0) continue
+    return sourceList.take(20).map { tag ->
       val ns = resolveEffectiveNamespace(tag.type, tag.name, activeSource)
-      val key = "$ns:${tag.name.lowercase()}"
-      val prev = countByKey[key] ?: 0
-      if (tag.count > prev) countByKey[key] = tag.count
-    }
-
-    return picks.mapNotNull { (ns, name) ->
-      siteEntries.firstOrNull {
-        !it.isOperator && it.namespaceKey == ns && it.name.equals(name, ignoreCase = true)
-      }?.let { e ->
-        TagSuggestion(
-          name = e.name,
-          namespaceKey = e.namespaceKey,
-          type = e.type,
-          definition = e.definition,
-          count = countByKey["${e.namespaceKey}:${e.name.lowercase()}"] ?: 0,
-          origin = SuggestionOrigin.DICTIONARY,
-        )
-      }
+      TagSuggestion(
+        name = tag.name,
+        namespaceKey = ns,
+        type = tag.type,
+        definition = lookupDefinition(activeSource, tag.type, tag.name),
+        count = tag.count,
+        origin = SuggestionOrigin.OBSERVED,
+      )
     }
   }
 
@@ -345,12 +330,6 @@ object TagDictionary {
     "pages", "uploaded", "uploader",
   )
 
-  /**
-   * Finds the start index of the active phrase being typed so multi-word tags like
-   * `big breasts`, `female:big br`, or `-sole fem` remain intact as one active phrase,
-   * while completed quoted tokens (`"..." `), commas (`,`), `pages:` clauses, or a new
-   * `-` / `namespace:` boundary start a fresh phrase.
-   */
   private fun findActivePhraseStart(rawInput: String): Int {
     if (rawInput.isEmpty()) return 0
     var phraseStart = 0
@@ -361,7 +340,6 @@ object TagDictionary {
       if (ch == '"') {
         inQuotes = !inQuotes
         if (!inQuotes && i + 1 < rawInput.length && rawInput[i + 1].isWhitespace()) {
-          // Completed quoted token followed by whitespace -> next token starts after spaces
           var next = i + 1
           while (next < rawInput.length && rawInput[next].isWhitespace()) next++
           phraseStart = next
@@ -391,7 +369,6 @@ object TagDictionary {
               phraseStart = next
             }
           } else {
-            // Trailing space: only reset if the previous clause is a completed pages: operator
             val prevSegment = rawInput.substring(phraseStart, i).trim()
             if (prevSegment.lowercase().startsWith("pages:")) {
               phraseStart = rawInput.length
@@ -411,7 +388,6 @@ object TagDictionary {
     if (idx < input.length && input[idx] == '-') idx++
     val colon = input.indexOf(':', idx)
     if (colon <= idx) return false
-    // Ensure no whitespace between idx and colon
     for (j in idx until colon) {
       if (input[j].isWhitespace() || input[j] == '"') return false
     }
@@ -588,42 +564,24 @@ object TagDictionary {
     return 0
   }
 
-  private fun scoreMatch(
+  private fun scoreOperator(
     query: String,
     queryWords: List<String>,
-    name: String,
-    aliases: List<String>,
-    definition: String,
-    basePopularity: Int,
+    op: SiteOperatorEntry,
   ): Int {
-    if (query.isBlank()) return basePopularity
-    val lower = name.lowercase().replace('_', ' ')
-    val strippedNs = stripExplicitNamespacePrefix(lower)
-
-    if (lower == query || strippedNs == query) return 1040 + basePopularity
-    if (aliases.any { it.replace('_', ' ').equals(query, ignoreCase = true) }) return 960 + basePopularity
-    if (lower.startsWith(query) || strippedNs.startsWith(query)) return 880 + basePopularity
-    if (aliases.any { it.replace('_', ' ').startsWith(query, ignoreCase = true) }) return 800 + basePopularity
-
+    if (query.isBlank()) return op.popularity
+    val lower = op.name.lowercase()
+    if (lower == query) return 1040 + op.popularity
+    if (op.aliases.any { it.equals(query, ignoreCase = true) }) return 960 + op.popularity
+    if (lower.startsWith(query)) return 880 + op.popularity
+    if (op.aliases.any { it.startsWith(query, ignoreCase = true) }) return 800 + op.popularity
     if (queryWords.size > 1) {
-      val multiScore = scoreMultiWordAgainstLabel(strippedNs, queryWords, basePopularity)
+      val multiScore = scoreMultiWordAgainstLabel(lower, queryWords, op.popularity)
       if (multiScore > 0) return multiScore
-      val aliasMulti = aliases.maxOfOrNull {
-        scoreMultiWordAgainstLabel(it.lowercase().replace('_', ' '), queryWords, basePopularity)
-      } ?: 0
-      if (aliasMulti > 0) return aliasMulti - 30
     }
-
-    val words = strippedNs.split(' ', '-', '_')
-    if (words.any { it.startsWith(query) }) return 700 + basePopularity
-
-    if (lower.contains(query)) return 540 + basePopularity
-    if (aliases.any { it.replace('_', ' ').contains(query, ignoreCase = true) }) return 470 + basePopularity
-
-    if (query.length >= 3 && definition.contains(query, ignoreCase = true)) {
-      return 320 + basePopularity
-    }
-
+    if (lower.contains(query)) return 540 + op.popularity
+    if (op.aliases.any { it.contains(query, ignoreCase = true) }) return 470 + op.popularity
+    if (query.length >= 3 && op.definition.contains(query, ignoreCase = true)) return 320 + op.popularity
     return 0
   }
 }

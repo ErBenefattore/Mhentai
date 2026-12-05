@@ -54,6 +54,8 @@ class GalleryRepository(
   // Strictly isolated per-website complete tag indexes (nhentai, E-Hentai/ExHentai, Hitomi.la)
   private val tagFrequencyByBucket: Map<TagTaxonomyBucket, ConcurrentHashMap<String, GalleryTag>> =
     TagTaxonomyBucket.entries.associateWith { ConcurrentHashMap<String, GalleryTag>() }
+  private val catalogOrderByBucket: Map<TagTaxonomyBucket, ConcurrentHashMap<String, Int>> =
+    TagTaxonomyBucket.entries.associateWith { ConcurrentHashMap<String, Int>() }
   private val globalTotalByBucket = ConcurrentHashMap<TagTaxonomyBucket, Int>()
   private val lastSyncedAtByBucket = ConcurrentHashMap<TagTaxonomyBucket, Long>()
   private val syncingBuckets = ConcurrentHashMap.newKeySet<TagTaxonomyBucket>()
@@ -113,18 +115,40 @@ class GalleryRepository(
     galleryDao.observeByStorageKey(storageKey).map { it?.let(mapper::toDomain) }
 
   suspend fun hydrateTagIndexFromLocalDb() = withContext(Dispatchers.IO) {
-    // 1. Load persisted full per-site tag catalogs from disk first
+    tagIndexStore.purgeLegacyCaches()
+
+    // 1. Load 100% authentic bundled per-site tag catalogs first, then overlay persisted v3 live counts
     val dirtyBuckets = mutableSetOf<TagTaxonomyBucket>()
     for (bucket in TagTaxonomyBucket.entries) {
-      val cached = tagIndexStore.load(bucket) ?: continue
       val map = tagFrequencyByBucket[bucket] ?: continue
-      if (mergeTagsIntoMap(map, cached.tags)) {
-        dirtyBuckets.add(bucket)
+      val orderMap = catalogOrderByBucket[bucket]
+
+      val bundled = tagIndexStore.loadBundledAsset(bucket)
+      if (bundled != null) {
+        if (orderMap != null) {
+          bundled.tags.forEachIndexed { idx, tag ->
+            val key = "${tag.type.apiType}:${tag.name.trim().lowercase()}"
+            orderMap.putIfAbsent(key, idx)
+          }
+        }
+        if (mergeTagsIntoMap(map, bundled.tags)) {
+          dirtyBuckets.add(bucket)
+        }
+        if (bundled.globalTotalTagCount > 0) {
+          globalTotalByBucket.merge(bucket, bundled.globalTotalTagCount, ::maxOf)
+        }
       }
-      if (cached.globalTotalTagCount > 0) {
-        globalTotalByBucket.merge(bucket, cached.globalTotalTagCount, ::maxOf)
+
+      val cached = tagIndexStore.load(bucket)
+      if (cached != null) {
+        if (mergeTagsIntoMap(map, cached.tags, allowCountOverwrite = true)) {
+          dirtyBuckets.add(bucket)
+        }
+        if (cached.globalTotalTagCount > 0) {
+          globalTotalByBucket.merge(bucket, cached.globalTotalTagCount, ::maxOf)
+        }
+        lastSyncedAtByBucket[bucket] = cached.syncedAtMs
       }
-      lastSyncedAtByBucket[bucket] = cached.syncedAtMs
     }
     if (dirtyBuckets.isNotEmpty()) {
       publishBuckets(dirtyBuckets)
@@ -370,8 +394,13 @@ class GalleryRepository(
     val nextStats = _siteTagStatsByBucket.value.toMutableMap()
     for (bucket in dirtyBuckets) {
       val map = tagFrequencyByBucket[bucket] ?: continue
+      val orderMap = catalogOrderByBucket[bucket]
       nextTags[bucket] = map.values
-        .sortedWith(compareByDescending<GalleryTag> { it.count }.thenBy { it.name })
+        .sortedWith(
+          compareByDescending<GalleryTag> { it.count }
+            .thenBy { orderMap?.get("${it.type.apiType}:${it.name.lowercase()}") ?: Int.MAX_VALUE }
+            .thenBy { it.name }
+        )
       nextStats[bucket] = buildStats(bucket, map.size)
     }
     _observedTagsByBucket.value = nextTags

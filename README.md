@@ -4,7 +4,7 @@
   <p><strong>Material 3 Expressive multi-source Android client for nhentai.net, E-Hentai / ExHentai, and Hitomi.la</strong></p>
   <p>
     <a href="https://erbenefattore.github.io/Mhentai/"><strong>Website</strong></a> ·
-    <a href="https://github.com/ErBenefattore/Mhentai/releases/tag/v0.1.0-beta.2"><strong>Download Beta APK (v0.1.0-beta.2)</strong></a>
+    <a href="https://github.com/ErBenefattore/Mhentai/releases/tag/v0.1.0-beta.3"><strong>Download Beta APK (v0.1.0-beta.3)</strong></a>
   </p>
 </div>
 
