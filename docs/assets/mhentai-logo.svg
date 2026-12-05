@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108" role="img" aria-label="Mhentai Logo">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#193D29"/>
+      <stop offset="100%" stop-color="#10281A"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" rx="26" fill="url(#bgGrad)"/>
+  <path fill="#9EF7BA" d="M41.5,29 C43.4,29 45.1,30.1 46.0,31.8 L54,48.5 L62.0,31.8 C62.9,30.1 64.6,29 66.5,29 L66.5,44.5 L57.5,62.0 C56.6,63.7 54.9,64.8 53.0,64.8 L55.0,64.8 C53.1,64.8 51.4,63.7 50.5,62.0 L41.5,44.5 Z"/>
+  <path fill="#4ADE80" d="M31,33 C31,30.8 32.8,29 35,29 L41,29 C43.2,29 45,30.8 45,33 L45,75 C45,77.2 43.2,79 41,79 L35,79 C32.8,79 31,77.2 31,75 Z"/>
+  <path fill="#4ADE80" d="M63,33 C63,30.8 64.8,29 67,29 L73,29 C75.2,29 77,30.8 77,33 L77,75 C77,77.2 75.2,79 73,79 L67,79 C64.8,79 63,77.2 63,75 Z"/>
+</svg>

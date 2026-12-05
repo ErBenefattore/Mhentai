@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Bold Material 3 Expressive geometric M silhouette for Android 13+ Material You themed icon tinting -->
+    <!-- Left vertical folded pillar -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M31,32 C31,29.8 32.8,28 35,28 L41,28 C43.2,28 45,29.8 45,32 L45,76 C45,78.2 43.2,80 41,80 L35,80 C32.8,80 31,78.2 31,76 Z" />
+    <!-- Right vertical folded pillar -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M63,32 C63,29.8 64.8,28 67,28 L73,28 C75.2,28 77,29.8 77,32 L77,76 C77,78.2 75.2,80 73,80 L67,80 C64.8,80 63,78.2 63,76 Z" />
+    <!-- Center expressive folded V ribbon connecting the pillars -->
+    <path
+        android:fillColor="#CCFFFFFF"
+        android:pathData="M41.5,28 C43.4,28 45.1,29.1 46.0,30.8 L54,47.5 L62.0,30.8 C62.9,29.1 64.6,28 66.5,28 L66.5,43.5 L57.5,61.2 C56.7,62.9 55.0,64 53.1,64 L54.9,64 C53.0,64 51.3,62.9 50.5,61.2 L41.5,43.5 Z" />
+</vector>

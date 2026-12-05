@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Dynamic Material You base surface -->
+    <path
+        android:fillColor="@color/ic_mhentai_bg"
+        android:pathData="M0,0 H108 V108 H0 Z" />
+    <!-- Expressive tonal corner ribbon that dynamically shifts with system_accent2 -->
+    <path
+        android:fillColor="@color/ic_mhentai_bg_accent"
+        android:pathData="M0,62 C28,54 58,76 108,46 L108,108 L0,108 Z" />
+</vector>

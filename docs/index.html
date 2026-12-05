@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mhentai — Material 3 Expressive Multi-Source Manga &amp; Doujinshi Client</title>
+  <meta name="description" content="Material 3 Expressive Android client for nhentai.net, E-Hentai / ExHentai, and Hitomi.la with 1-to-1 live tag autocomplete, offline reading, and automatic Cloudflare recovery." />
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <style>
+    :root {
+      --bg: #0B120E;
+      --surface-low: #111A15;
+      --surface: #16211B;
+      --surface-high: #1F2C25;
+      --primary: #6EE7A8;
+      --primary-strong: #4ADE80;
+      --primary-container: #0F5230;
+      --on-primary: #00391F;
+      --on-primary-container: #B8F8D2;
+      --secondary: #9EF7BA;
+      --text: #E1ECE5;
+      --text-muted: #BACBC0;
+      --outline: #3B4B41;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: radial-gradient(circle at 20% 0%, #143221 0%, var(--bg) 52%);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--outline);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 800;
+      font-size: 1.25rem;
+      letter-spacing: -0.02em;
+    }
+    .brand img {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+    }
+    .nav-links {
+      display: flex;
+      gap: 16px;
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+    .hero {
+      display: grid;
+      grid-template-columns: 1.25fr 0.75fr;
+      gap: 28px;
+      align-items: center;
+      padding: 44px 0 36px;
+    }
+    @media (max-width: 780px) {
+      .hero { grid-template-columns: 1fr; text-align: center; }
+      .cta-row, .badges { justify-content: center; }
+    }
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .badge {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      border: 1px solid rgba(110, 231, 168, 0.35);
+    }
+    h1 {
+      margin: 0 0 14px;
+      font-size: clamp(2rem, 4.4vw, 3rem);
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+    }
+    .lead {
+      color: var(--text-muted);
+      font-size: 1.06rem;
+      margin: 0 0 24px;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 22px;
+      border-radius: 16px;
+      font-weight: 700;
+      font-size: 0.96rem;
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .btn:hover { text-decoration: none; transform: translateY(-1px); filter: brightness(1.06); }
+    .btn-primary {
+      background: var(--primary-strong);
+      color: var(--on-primary);
+    }
+    .btn-tonal {
+      background: var(--surface-high);
+      color: var(--text);
+      border: 1px solid var(--outline);
+    }
+    .emblem-card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 28px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    }
+    .emblem-row {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .emblem-row img.vector {
+      width: 96px;
+      height: 96px;
+      border-radius: 24px;
+    }
+    .emblem-row img.artwork {
+      width: 96px;
+      height: 96px;
+      border-radius: 24px;
+      object-fit: cover;
+      border: 1px solid var(--outline);
+    }
+    .emblem-caption {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+    section {
+      margin-top: 44px;
+    }
+    h2 {
+      font-size: 1.45rem;
+      letter-spacing: -0.02em;
+      margin: 0 0 16px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface-low);
+      border: 1px solid var(--outline);
+      border-radius: 22px;
+      padding: 20px;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.08rem;
+      color: var(--primary);
+    }
+    .card p {
+      margin: 0;
+      color: var(--text-muted);
+      font-size: 0.94rem;
+    }
+    .ns-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 12px;
+    }
+    .ns-chip {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      padding: 3px 8px;
+      border-radius: 8px;
+      background: var(--surface-high);
+      color: var(--secondary);
+      border: 1px solid rgba(158, 247, 186, 0.2);
+    }
+    .install-box {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 22px;
+      padding: 22px;
+    }
+    .install-box ol {
+      margin: 10px 0 0;
+      padding-left: 20px;
+      color: var(--text-muted);
+    }
+    .install-box li { margin-bottom: 6px; }
+    footer {
+      margin-top: 56px;
+      padding-top: 20px;
+      border-top: 1px solid var(--outline);
+      color: var(--text-muted);
+      font-size: 0.86rem;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <img src="assets/mhentai-logo.svg" alt="Mhentai Logo" />
+        <span>Mhentai</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#sources">Sources</a>
+        <a href="#features">Features</a>
+        <a href="#install">Install Beta</a>
+        <a href="https://github.com/ErBenefattore/Mhentai">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div>
+          <div class="badges">
+            <span class="badge">v0.1.0-beta.1</span>
+            <span class="badge">Android 7.0+ (API 24)</span>
+            <span class="badge">Material 3 Expressive</span>
+          </div>
+          <h1>One Material You client for nhentai, E-Hentai &amp; Hitomi.la</h1>
+          <p class="lead">
+            Built with Jetpack Compose, Pure Black AMOLED surfaces, 1-to-1 source-native tag autocomplete,
+            offline downloads, and automatic in-app WebView Cloudflare &amp; ExHentai session recovery.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/ErBenefattore/Mhentai/releases/download/v0.1.0-beta.1/Mhentai-v0.1.0-beta.1.apk">
+              Download Beta APK
+            </a>
+            <a class="btn btn-tonal" href="https://github.com/ErBenefattore/Mhentai/releases">
+              View Releases
+            </a>
+            <a class="btn btn-tonal" href="https://github.com/ErBenefattore/Mhentai">
+              Source Code
+            </a>
+          </div>
+        </div>
+
+        <div class="emblem-card">
+          <div class="emblem-row">
+            <img class="vector" src="assets/mhentai-logo.svg" alt="Mhentai Adaptive Vector Icon" />
+            <img class="artwork" src="assets/mhentai-emblem.jpg" alt="Mhentai Brand Emblem" />
+          </div>
+          <div class="emblem-caption">Adaptive Material You &amp; Monochrome Icon</div>
+        </div>
+      </section>
+
+      <section id="sources">
+        <h2>1-to-1 Source Tag Taxonomies</h2>
+        <div class="grid-3">
+          <div class="card">
+            <h3>nhentai.net</h3>
+            <p>REST API v2/v1 + HTML fallback with native flat tags, categories, and page/recency operators.</p>
+            <div class="ns-list">
+              <span class="ns-chip">tag:</span>
+              <span class="ns-chip">artist:</span>
+              <span class="ns-chip">parody:</span>
+              <span class="ns-chip">character:</span>
+              <span class="ns-chip">group:</span>
+              <span class="ns-chip">language:</span>
+              <span class="ns-chip">category:</span>
+              <span class="ns-chip">pages:&gt;N</span>
+              <span class="ns-chip">uploaded:7d</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>E-Hentai &amp; ExHentai</h3>
+            <p>Powered by <code>api.php</code> <code>tagsuggest</code> + <code>gdata</code> and <code>EhTagTranslation</code> with exact <code>$</code> syntax.</p>
+            <div class="ns-list">
+              <span class="ns-chip">female:</span>
+              <span class="ns-chip">male:</span>
+              <span class="ns-chip">mixed:</span>
+              <span class="ns-chip">other:</span>
+              <span class="ns-chip">location:</span>
+              <span class="ns-chip">artist:</span>
+              <span class="ns-chip">cosplayer:</span>
+              <span class="ns-chip">parody:</span>
+              <span class="ns-chip">character:</span>
+              <span class="ns-chip">group:</span>
+              <span class="ns-chip">language:</span>
+              <span class="ns-chip">reclass:</span>
+              <span class="ns-chip">temp:</span>
+              <span class="ns-chip">uploader:</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Hitomi.la</h3>
+            <p>Native <code>tagindex.hitomi.la</code> JSON trie autocomplete, binary <code>.nozomi</code> intersections, and <code>gg.js</code> resolver.</p>
+            <div class="ns-list">
+              <span class="ns-chip">female:</span>
+              <span class="ns-chip">male:</span>
+              <span class="ns-chip">tag:</span>
+              <span class="ns-chip">artist:</span>
+              <span class="ns-chip">series:</span>
+              <span class="ns-chip">character:</span>
+              <span class="ns-chip">group:</span>
+              <span class="ns-chip">language:</span>
+              <span class="ns-chip">type:</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features">
+        <h2>Core Features</h2>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Live Tag Autocomplete</h3>
+            <p>Synced per-site catalogs with real gallery counts, alias matching, include/exclude chips, and nested tag search.</p>
+          </div>
+          <div class="card">
+            <h3>Auto WebView Session Solver</h3>
+            <p>Automatically captures <code>cf_clearance</code> + matching User-Agent on 403/503 challenges and verifies ExHentai cookies.</p>
+          </div>
+          <div class="card">
+            <h3>Reader &amp; Offline Library</h3>
+            <p>RTL, LTR, and vertical Webtoon strip modes, zoomable reader, offline downloads, and on-device ML Kit / Gemini translation.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="install">
+        <h2>Install Beta on Android</h2>
+        <div class="install-box">
+          <p style="margin:0;color:var(--text-muted);">
+            Download <strong>Mhentai-v0.1.0-beta.1.apk</strong> directly to your phone:
+          </p>
+          <ol>
+            <li>Tap <strong>Download Beta APK</strong> above.</li>
+            <li>Open the downloaded <code>.apk</code> file from your browser or Files app.</li>
+            <li>Allow <em>Install unknown apps</em> for your browser/file manager if prompted.</li>
+            <li>Launch <strong>Mhentai</strong> and switch between nhentai, E-Hentai/ExHentai, and Hitomi.la from the top pill.</li>
+          </ol>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>Mhentai · Material 3 Expressive Android Client</span>
+      <span><a href="https://github.com/ErBenefattore/Mhentai/releases/tag/v0.1.0-beta.1">v0.1.0-beta.1</a></span>
+    </footer>
+  </div>
+</body>
+</html>

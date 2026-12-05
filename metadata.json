@@ -1,0 +1,6 @@
+{
+  "name": "Mhentai",
+  "description": "A Material 3 Expressive multi-source Android client for nhentai, E-Hentai/ExHentai, and Hitomi.la with responsive grids, advanced tag search, offline reading, and automatic Cloudflare cookie capture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

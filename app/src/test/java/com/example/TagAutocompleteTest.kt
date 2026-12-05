@@ -1,0 +1,121 @@
+package com.example
+
+import com.example.data.local.TagDictionary
+import com.example.data.remote.source.HitomiProvider
+import com.example.model.GallerySource
+import com.example.model.GalleryTag
+import com.example.model.TagTaxonomyBucket
+import com.example.model.TagType
+import com.example.model.parseSearchQueryToChips
+import com.example.ui.components.SearchNamespaceTab
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class TagAutocompleteTest {
+
+  @Test
+  fun `source namespace tabs match each site taxonomy 1-to-1`() {
+    val nhTabs = SearchNamespaceTab.forSource(GallerySource.NHENTAI)
+    assertTrue(SearchNamespaceTab.CATEGORY in nhTabs)
+    assertFalse(SearchNamespaceTab.FEMALE in nhTabs)
+
+    val ehTabs = SearchNamespaceTab.forSource(GallerySource.EHENTAI)
+    assertTrue(SearchNamespaceTab.LOCATION in ehTabs)
+    assertTrue(SearchNamespaceTab.RECLASS in ehTabs)
+    assertTrue(SearchNamespaceTab.FEMALE in ehTabs)
+
+    val hitomiTabs = SearchNamespaceTab.forSource(GallerySource.HITOMI)
+    assertTrue(SearchNamespaceTab.SERIES in hitomiTabs)
+    assertTrue(SearchNamespaceTab.TYPE in hitomiTabs)
+    assertFalse(SearchNamespaceTab.MIXED in hitomiTabs)
+  }
+
+  @Test
+  fun `normalizeTypedNamespace handles shorthands per site`() {
+    assertEquals("category", TagDictionary.normalizeTypedNamespace("cat", TagTaxonomyBucket.NHENTAI))
+    assertEquals("uploaded", TagDictionary.normalizeTypedNamespace("uploaded", TagTaxonomyBucket.NHENTAI))
+    assertNull(TagDictionary.normalizeTypedNamespace("female", TagTaxonomyBucket.NHENTAI))
+
+    assertEquals("female", TagDictionary.normalizeTypedNamespace("f", TagTaxonomyBucket.EHENTAI))
+    assertEquals("location", TagDictionary.normalizeTypedNamespace("loc", TagTaxonomyBucket.EHENTAI))
+    assertEquals("reclass", TagDictionary.normalizeTypedNamespace("r", TagTaxonomyBucket.EHENTAI))
+    assertEquals("uploader", TagDictionary.normalizeTypedNamespace("uploader", TagTaxonomyBucket.EHENTAI))
+
+    assertEquals("series", TagDictionary.normalizeTypedNamespace("p", TagTaxonomyBucket.HITOMI))
+    assertEquals("type", TagDictionary.normalizeTypedNamespace("cat", TagTaxonomyBucket.HITOMI))
+    assertNull(TagDictionary.normalizeTypedNamespace("mixed", TagTaxonomyBucket.HITOMI))
+  }
+
+  @Test
+  fun `synced catalog suppresses unindexed seed tags while keeping alias matching`() {
+    val synced = (1..120).map { i ->
+      GalleryTag(id = i, type = TagType.TAG, name = "female:synced tag $i", count = 500 - i)
+    } + listOf(
+      GalleryTag(id = 9001, type = TagType.TAG, name = "female:chinese dress", count = 12345),
+      GalleryTag(id = 9002, type = TagType.PARODY, name = "fate grand order", count = 9999),
+    )
+
+    val aliasHit = TagDictionary.suggest(
+      rawInput = "cheongsam",
+      activeSource = GallerySource.EHENTAI,
+      indexedTags = synced,
+    )
+    assertTrue(aliasHit.any { it.name == "female:chinese dress" && it.count == 12345 })
+
+    val parodyAliasHit = TagDictionary.suggest(
+      rawInput = "fgo",
+      activeSource = GallerySource.EHENTAI,
+      indexedTags = synced,
+    )
+    assertTrue(parodyAliasHit.any { it.name == "fate grand order" && it.count == 9999 })
+
+    val unindexedSeed = TagDictionary.suggest(
+      rawInput = "nakadashi",
+      activeSource = GallerySource.EHENTAI,
+      indexedTags = synced,
+    )
+    assertTrue(unindexedSeed.none { it.name == "female:nakadashi" })
+  }
+
+  @Test
+  fun `reclass and location round-trip through parseSearchQueryToChips`() {
+    assertEquals(TagType.CATEGORY, TagType.fromApi("reclass"))
+    val parsed = parseSearchQueryToChips("location:onsen reclass:doujinshi")
+    assertEquals(2, parsed.chips.size)
+    assertEquals("location:onsen", parsed.chips[0].name)
+    assertEquals(TagType.TAG, parsed.chips[0].type)
+    assertEquals("reclass:doujinshi", parsed.chips[1].name)
+    assertEquals(TagType.CATEGORY, parsed.chips[1].type)
+  }
+
+  @Test
+  fun `parseHitomiTagIndexJson parses native trie array accurately`() {
+    val json = """
+      [
+        ["big breasts", 479403, "female"],
+        ["sole male", 402224, "male"],
+        ["full color", 120000, "tag"],
+        ["original", 368777, "series"],
+        ["doujinshi", 706973, "type"],
+        ["english", 178457, "language"]
+      ]
+    """.trimIndent()
+    val tags = HitomiProvider.parseHitomiTagIndexJson(json)
+    assertEquals(6, tags.size)
+    assertEquals("female:big breasts", tags[0].name)
+    assertEquals(479403, tags[0].count)
+    assertEquals("male:sole male", tags[1].name)
+    assertEquals("full color", tags[2].name)
+    assertEquals(TagType.PARODY, tags[3].type)
+    assertEquals(TagType.CATEGORY, tags[4].type)
+    assertEquals(TagType.LANGUAGE, tags[5].type)
+  }
+}

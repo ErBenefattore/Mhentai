@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Live Android 12+ Material You dynamic wallpaper colors (Dark) -->
+    <color name="ic_mhentai_bg">@android:color/system_accent1_900</color>
+    <color name="ic_mhentai_bg_accent">@android:color/system_accent2_800</color>
+    <color name="ic_mhentai_primary">@android:color/system_accent1_200</color>
+    <color name="ic_mhentai_secondary">@android:color/system_accent3_200</color>
+</resources>
